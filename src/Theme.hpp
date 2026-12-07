@@ -40,16 +40,20 @@ inline int defaultTheme() {
 struct Themed {
 	int theme = defaultTheme();
 	int trim = TRIM_ORIGINAL;
+	int grain = 0;  // the background: 0 plain, 1 grain
 
 	void themeToJson(json_t* root) const {
 		json_object_set_new(root, "theme", json_integer(theme));
 		json_object_set_new(root, "trim", json_integer(trim));
+		json_object_set_new(root, "grain", json_integer(grain));
 	}
 	void themeFromJson(json_t* root) {
 		json_t* t = json_object_get(root, "theme");
 		theme = t ? clamp((int) json_integer_value(t), 0, THEMES_LEN - 1) : DARK_808;
 		json_t* w = json_object_get(root, "trim");
 		trim = w ? clamp((int) json_integer_value(w), 0, TRIMS_LEN - 1) : TRIM_ORANGE;
+		json_t* g = json_object_get(root, "grain");
+		grain = g ? clamp((int) json_integer_value(g), 0, 1) : 0;
 	}
 };
 
@@ -69,6 +73,19 @@ inline int trimOf(engine::Module* m) {
 	return t ? t->trim : TRIM_ORIGINAL;
 }
 
+inline std::vector<std::string> backgroundNames() {
+	return {"Plain", "Grain"};
+}
+
+inline int grainOf(engine::Module* m) {
+	Themed* t = m ? dynamic_cast<Themed*>(m) : nullptr;
+#ifdef ORB_SCREENSHOT_GRAIN
+	if (!t)
+		return ORB_SCREENSHOT_GRAIN;
+#endif
+	return t ? t->grain : 0;
+}
+
 // The panel lettering.
 inline NVGcolor textColor(int t) {
 	return isDark(t) ? nvgRGB(0xd8, 0xd8, 0xd8) : nvgRGB(0x1e, 0x20, 0x24);
@@ -77,20 +94,133 @@ inline NVGcolor accentColor(int t) {
 	return isDark(t) ? nvgRGB(0xf2, 0x8a, 0x2e) : nvgRGB(0xbc, 0x58, 0x08);
 }
 
-// The panel SVG of a theme: res/<name>.svg (dark) or res/<name>-light.svg.
-inline std::shared_ptr<window::Svg> panelSvg(const std::string& name, int t) {
-	return Svg::load(asset::plugin(pluginInstance, "res/" + name + (isDark(t) ? "" : "-light") + ".svg"));
+// The panel SVG of a theme: res/<name>.svg (dark) or res/<name>-light.svg, with -grain for the
+// variant without a background color.
+inline std::shared_ptr<window::Svg> panelSvg(const std::string& name, int t, int grain = 0) {
+	return Svg::load(asset::plugin(pluginInstance,
+		"res/" + name + (isDark(t) ? "" : "-light") + (grain ? "-grain" : "") + ".svg"));
 }
 
-// Swaps a module widget's panel when its module's theme changes.
+// Swaps a module widget's panel when its module's theme or background changes.
 inline void updatePanel(ModuleWidget* w, const std::string& name, int* shown) {
+	int g = grainOf(w->module);
 	int t = themeOf(w->module);
-	if (t == *shown)
+	int key = 2 * t + g;
+	if (key == *shown)
 		return;
-	*shown = t;
+	*shown = key;
 	if (SvgPanel* p = dynamic_cast<SvgPanel*>(w->getPanel()))
-		p->setBackground(panelSvg(name, t));
+		p->setBackground(panelSvg(name, t, g));
 }
+
+// The grain background, after OpenRB-338's rack_grain (assets/ui/rack_grain.svg): a fine
+// speckle of dark and light grains and faint larger blotches over the panel color. The original
+// draws it with SVG turbulence filters, which Rack's renderer lacks, so it is made here once as
+// a tiling noise texture (value noise on a wrapping lattice, the filters' opacities and contrast
+// curves), one per panel color. Drawn under the panel, which then has no background color.
+namespace grain {
+
+const int TILE = 512;          // texels, square, tiling
+const float TEXEL_MM = 0.3f;   // about a screen pixel at 100 % zoom
+
+inline float hash(int x, int y, int seed) {
+	uint32_t h = (uint32_t) x * 374761393u + (uint32_t) y * 668265263u + (uint32_t) seed * 2246822519u;
+	h = (h ^ (h >> 13)) * 1274126177u;
+	h ^= h >> 16;
+	return (h & 0xFFFFFF) / 16777216.f;
+}
+
+// value noise with cells of `cell` texels on a lattice that wraps at the tile
+inline float noise(int x, int y, int cell, int seed) {
+	int period = TILE / cell;
+	float fx = (float) x / cell, fy = (float) y / cell;
+	int x0 = (int) fx, y0 = (int) fy;
+	float tx = fx - x0, ty = fy - y0;
+	tx = tx * tx * (3 - 2 * tx);
+	ty = ty * ty * (3 - 2 * ty);
+	auto h = [&](int i, int j) { return hash((i % period + period) % period, (j % period + period) % period, seed); };
+	float a = h(x0, y0) + (h(x0 + 1, y0) - h(x0, y0)) * tx;
+	float b = h(x0, y0 + 1) + (h(x0 + 1, y0 + 1) - h(x0, y0 + 1)) * tx;
+	return a + (b - a) * ty;
+}
+
+inline float curve(float v, float k, float o) {
+	return clamp(k * v + o, 0.f, 1.f);
+}
+
+// the tile over `base`, RGBA; `strength` scales the grains' opacities (fainter on light metal)
+inline std::vector<uint8_t> tile(NVGcolor base, float strength) {
+	std::vector<uint8_t> px(TILE * TILE * 4);
+	for (int y = 0; y < TILE; y++) {
+		for (int x = 0; x < TILE; x++) {
+			// the fine grains (rack_grain's grDs/grLs, baseFrequency 1.3): per-texel noise
+			float nd = 0.65f * hash(x, y, 3) + 0.35f * noise(x, y, 2, 4);
+			float nl = 0.65f * hash(x, y, 11) + 0.35f * noise(x, y, 2, 12);
+			// the blotches (blotD/blotL, baseFrequency 0.09/0.07, 3 octaves)
+			float bd = 0.f, bl = 0.f, amp = 0.5f, sum = 0.f;
+			for (int o = 0, cell = 32; o < 3; o++, cell /= 2, amp *= 0.5f) {
+				bd += amp * noise(x, y, cell, 5 + o);
+				bl += amp * noise(x, y, cell, 21 + o);
+				sum += amp;
+			}
+			bd /= sum;
+			bl /= sum;
+			float aD = (0.46f * curve(nd, 2.6f, -1.25f) + 0.11f * curve(bd, 2.2f, -1.f)) * strength;
+			float aL = (0.32f * curve(nl, 2.6f, -1.3f) + 0.06f * curve(bl, 2.2f, -1.05f)) * strength;
+			float c[3] = {base.r, base.g, base.b};
+			uint8_t* p = &px[(y * TILE + x) * 4];
+			for (int i = 0; i < 3; i++) {
+				float v = c[i] * (1.f - aD);
+				v = v + (1.f - v) * aL;
+				p[i] = (uint8_t) clamp((int) std::round(v * 255.f), 0, 255);
+			}
+			p[3] = 255;
+		}
+	}
+	return px;
+}
+
+}  // namespace grain
+
+struct GrainBackground : widget::Widget {
+	engine::Module* module = nullptr;
+	NVGcontext* vgImages = nullptr;
+	int images[2] = {-1, -1};  // dark, light
+
+	GrainBackground(engine::Module* m, Vec size) {
+		module = m;
+		box.size = size;
+	}
+
+	~GrainBackground() override {
+		if (vgImages)
+			for (int i : images)
+				if (i >= 0)
+					nvgDeleteImage(vgImages, i);
+	}
+
+	void draw(const DrawArgs& args) override {
+		if (!grainOf(module))
+			return;
+		if (vgImages != args.vg) {
+			// the images belong to their context
+			static const std::vector<uint8_t> DARK = grain::tile(nvgRGB(0x1d, 0x1e, 0x23), 0.7f);
+			static const std::vector<uint8_t> LIGHT = grain::tile(nvgRGB(0xd6, 0xd9, 0xdd), 0.4f);
+			vgImages = args.vg;
+			int flags = NVG_IMAGE_REPEATX | NVG_IMAGE_REPEATY;
+			images[0] = nvgCreateImageRGBA(args.vg, grain::TILE, grain::TILE, flags, DARK.data());
+			images[1] = nvgCreateImageRGBA(args.vg, grain::TILE, grain::TILE, flags, LIGHT.data());
+		}
+		int img = images[isDark(themeOf(module)) ? 0 : 1];
+		if (img < 0)
+			return;
+		float s = mm2px(grain::TILE * grain::TEXEL_MM);
+		nvgBeginPath(args.vg);
+		nvgRect(args.vg, 0, 0, box.size.x, box.size.y);
+		nvgFillPaint(args.vg, nvgImagePattern(args.vg, 0, 0, s, s, 0, img, 1.f));
+		nvgFill(args.vg);
+	}
+};
 
 // The wood trims over the panel's orange bars (3 mm, top and bottom), cut to the panel's width;
 // nothing for the orange trim. Cached in a framebuffer, redrawn when the trim changes.

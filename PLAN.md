@@ -416,3 +416,11 @@ guardado antes conserva el naranja (`trim` en el patch). `tools/make_art.py` esc
 `res/wood/<estilo>.svg` (300 x 3 mm): el degradado de cada madera y la veta, que en OpenRB es un
 filtro de turbulencia, como trazos finos ondulados que nanosvg sí dibuja. `orbtheme::WoodTrim`
 la dibuja sobre las franjas del panel, recortada al ancho del módulo, en un framebuffer.
+
+Menú "Background": Plain o Grain, el grano de los paneles del rack de OpenRB-338
+(`assets/ui/rack_grain.svg`). Allí son filtros de turbulencia; aquí una textura de ruido que se
+repite, hecha en código una vez (ruido de valor sobre una red que da la vuelta, con las
+opacidades y curvas de los filtros: granos finos oscuros y claros, manchas grandes tenues), más
+suave sobre el metal claro. Se dibuja debajo del panel, que en ese modo usa una variante sin
+color de fondo (`res/<Módulo>-grain.svg`, `-light-grain.svg`, de `tools/make_art.py`): el grano
+reemplaza solo el fondo, no las placas.

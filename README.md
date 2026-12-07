@@ -21,6 +21,9 @@ Each module has its own panel, chosen with a right click (**Panel** in the conte
 OpenRB-338's woods (original, oak, walnut, cherry, ebony). New modules start with the original
 wood; patches saved before keep the orange strips.
 
+**Background** sets the panel's background: plain, or the grain of OpenRB-338's rack panels
+(only the background, under the plates).
+
 ![The three panels](docs/themes.png)
 
 The knobs are OpenRB-338's own art (its `orb-ui-art` crate draws them in code, GPL-3.0),
