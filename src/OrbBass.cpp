@@ -7,6 +7,7 @@
 // controls are also read once per block.
 
 #include "plugin.hpp"
+#include "Limiter.hpp"
 #include "Random.hpp"
 #include "Sequencer.hpp"
 
@@ -17,8 +18,6 @@
 
 namespace {
 
-// The output level: the voice's samples times this, in volts.
-const float OUTPUT_GAIN = 5.f;
 // A gate or a clock counts as high from this voltage.
 const float GATE_HIGH = 1.f;
 // The output buffer holds one converted block: 64 samples at 44.1 kHz become at most ~280 at
@@ -138,6 +137,8 @@ struct OrbBassModule : Module {
 	// ReBirth's sequencer does. Without it short gates cut the Vintage sound to a click (its
 	// amp closes in ~1 ms; the 2.0 sound's in ~23 ms).
 	bool minGate = true;
+	// the output's soft limiter (Limiter.hpp); off, the output is the voice times 5 V, raw
+	bool limiter = true;
 
 	dsp::SchmittTrigger gateTrigger, clockTrigger, resetTrigger, randomTrigger;
 	dsp::BooleanTrigger randomButton;
@@ -203,7 +204,7 @@ struct OrbBassModule : Module {
 		for (int p = RAND_NOTES_PARAM; p <= RAND_HIGH_PARAM; p++)
 			getParamQuantity(p)->snapEnabled = true;
 
-		configOutput(OUT_OUTPUT, "Audio");
+		configOutput(OUT_OUTPUT, "Audio (the voice's full scale is 5 V; soft limited to ±10 V)");
 		configOutput(SEQ_GATE_OUTPUT, "Gate of the played notes");
 		configOutput(SEQ_VOCT_OUTPUT, "1V/octave of the played notes (0 V = C4)");
 		configOutput(SEQ_ACC_OUTPUT, "Accent of the played notes");
@@ -231,6 +232,7 @@ struct OrbBassModule : Module {
 		seq.current = seq.pending = 0;
 		pulsesIndex = 0;
 		minGate = true;
+		limiter = true;
 	}
 
 	void onSampleRateChange(const SampleRateChangeEvent& e) override {
@@ -385,7 +387,8 @@ struct OrbBassModule : Module {
 		if (outPos >= outLen)
 			refill();
 		float y = outPos < outLen ? outBuf[outPos++] : 0.f;
-		outputs[OUT_OUTPUT].setVoltage(y * OUTPUT_GAIN);
+		float out = y * orblimit::GAIN;
+		outputs[OUT_OUTPUT].setVoltage(limiter ? orblimit::softLimit(out) : out);
 		outputs[SEQ_GATE_OUTPUT].setVoltage(gate ? 10.f : 0.f);
 		outputs[SEQ_VOCT_OUTPUT].setVoltage((lastSemitone - ORB_BASS_SEMITONE_C4) / 12.f);
 		outputs[SEQ_ACC_OUTPUT].setVoltage(gate && lastAccent ? 10.f : 0.f);
@@ -402,6 +405,7 @@ struct OrbBassModule : Module {
 		json_object_set_new(root, "pattern", json_integer(seq.pending));
 		json_object_set_new(root, "pulsesPerStep", json_integer(PULSES_PER_STEP[pulsesIndex]));
 		json_object_set_new(root, "minGate", json_boolean(minGate));
+		json_object_set_new(root, "limiter", json_boolean(limiter));
 		json_t* pats = json_array();
 		for (int p = 0; p < orbseq::PATTERNS; p++) {
 			const orbseq::Pattern& pat = seq.patterns[p];
@@ -462,6 +466,8 @@ struct OrbBassModule : Module {
 				if (PULSES_PER_STEP[i] == v)
 					pulsesIndex = i;
 		}
+		if (json_t* l = json_object_get(root, "limiter"))
+			limiter = json_is_true(l);
 		if (json_t* m = json_object_get(root, "minGate"))
 			minGate = json_is_true(m);
 	}
@@ -970,6 +976,8 @@ struct OrbBassWidget : ModuleWidget {
 		menu->addChild(new MenuSeparator);
 		menu->addChild(createIndexPtrSubmenuItem("Clock pulses per step",
 			{"1 (16ths)", "2", "3", "4 (16 PPQN)", "6 (24 PPQN)", "12 (48 PPQN)"}, &module->pulsesIndex));
+		menu->addChild(createBoolPtrMenuItem("Output soft limiter (untouched below 8 V, ceiling 10 V)", "",
+			&module->limiter));
 		menu->addChild(createBoolPtrMenuItem("GATE mode: gate at least half a step (ReBirth)", "",
 			&module->minGate));
 		menu->addChild(new MenuSeparator);

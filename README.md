@@ -14,7 +14,8 @@ OpenRB-338 engine (`orb-engine`, Rust).
 - Sound model: **2.0** (controls once per block, ramped filter coefficients) or **Vintage**
   (controls every 4 samples).
 - CV inputs for cutoff, resonance, env mod, decay and accent level (±10 V = ±127).
-- OUT: audio.
+- OUT: audio. The voice's full scale is 5 V; a soft limiter leaves the signal untouched up to
+  8 V and keeps it within ±10 V (it can be turned off in the context menu).
 
 **Two ways to play it** (GATE/SEQ switch)
 

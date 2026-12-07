@@ -1,8 +1,10 @@
 // Tests of src/Sequencer.hpp. Build and run: sh test/run.sh
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
 
+#include "../src/Limiter.hpp"
 #include "../src/Random.hpp"
 #include "../src/Sequencer.hpp"
 
@@ -238,6 +240,26 @@ static void random_percentages_and_length() {
 	CHECK(q.steps[3].gate && q.steps[10].note == 7 && !q.steps[10].accent);
 }
 
+static void limiter_is_transparent_then_bounded() {
+	using namespace orblimit;
+	// untouched up to the knee, both signs
+	for (float v = -KNEE; v <= KNEE; v += 0.01f)
+		CHECK(softLimit(v) == v);
+	// above it: monotonic, never past the ceiling, odd
+	float last = KNEE;
+	for (float v = KNEE + 0.001f; v < 200.f; v *= 1.01f) {
+		float y = softLimit(v);
+		CHECK(y > KNEE && y <= CEILING && y >= last);
+		CHECK(softLimit(-v) == -y);
+		last = y;
+	}
+	// continuous slope at the knee: just above it the output follows the input
+	float e = 0.01f;
+	CHECK(std::fabs(softLimit(KNEE + e) - (KNEE + e)) < 1e-4f);
+	// the fuzz test's worst peak (21.7 * 5 V) stays within 10 V
+	CHECK(softLimit(21.7f * GAIN) <= CEILING);
+}
+
 int main() {
 	plays_steps_with_half_step_gates();
 	reset_restarts_at_step_one();
@@ -249,6 +271,7 @@ int main() {
 	splitmix_matches_the_reference();
 	random_keeps_range_scale_and_flags();
 	random_percentages_and_length();
+	limiter_is_transparent_then_bounded();
 	if (failures) {
 		std::printf("%d failures\n", failures);
 		return 1;

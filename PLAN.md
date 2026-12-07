@@ -7,8 +7,7 @@ editor de notas en el panel) y skins propios.
 
 Estado: módulo completo en una primera versión (voz, modos GATE y SEQ, 8 patrones, editor con
 LEDs, RANDOM) en un panel de 50 HP. El plugin es C++ puro: la voz está portada de `tb303.rs` a
-`src/Tb303.cpp` y es idéntica bit a bit al motor en Rust. Falta fijar el nivel de salida,
-los skins, `LICENSE` y la publicación en la librería de VCV.
+`src/Tb303.cpp` y es idéntica bit a bit al motor en Rust. Faltan los skins y la publicación en la librería de VCV.
 
 ## 1. Lo que hay en orb-engine
 
@@ -117,9 +116,11 @@ después de `orb_bass_reset` lleva una rampa de la ganancia anterior a cero. Es 
 - Los eventos (gate, nota) se aplican en el borde del bloque siguiente, como en ReBirth, donde los
   controles también se leen por bloque. Opción "precisa" a estudiar: partir el bloque en el
   evento (rompe la equivalencia con ReBirth, mejora la respuesta a gates muy cortos).
-- Salida: la voz escalada a la escala de audio de Rack (±5 V). La voz cruda llega a picos de
-  ~1.6 con resonancia alta (prueba de humo de `orb-bass-core`), así que ×5 V daría ~8 V: el
-  factor se decide en la etapa 2 midiendo varios ajustes.
+- Salida: la voz × 5 V (el 1.0 de ReBirth, su fondo de escala digital, es el nivel de audio de
+  Rack) y un limitador suave (`src/Limiter.hpp`): intacto hasta 8 V, curva tanh hasta un techo
+  de 10 V, continuo en valor y pendiente. Medido sobre 7500 ajustes tocando una línea a 120 BPM:
+  pico mediano 1.36, percentil 90 2.76, máximo 5.65; saltos bruscos de controles en mitad de una
+  nota llegan a ~21. Se puede apagar en el menú.
 
 Alternativa descartada por ahora: rehacer las tablas para cualquier frecuencia de muestreo. Sin
 conversión ni latencia, pero se pierde la equivalencia muestra a muestra con ReBirth. Se puede
