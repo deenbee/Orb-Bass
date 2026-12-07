@@ -445,3 +445,15 @@ LP/BP de 2 polos cuyo corte sigue una envolvente que disparan 55 patrones de pas
 - Prueba del módulo (fuera del repo, enlazada a libRack): a 44,1/48/96 kHz el paso sigue los
   pulsos del reloj, RESET vuelve al paso 1, apagado deja pasar la entrada al mismo nivel, salida
   finita y dentro de ±10 V.
+
+## 18. Madera en las placas y grano azul (2.6.0)
+
+- Con una madera en "Trim", las placas cálidas (relleno `#3a2a1e`: NOTE OUT, OUT, CV, RANDOM,
+  la fila de entradas y salidas de FX y PCF) también son de madera. `orbtheme::warmPlates` las
+  lee del SVG oscuro del módulo; `WoodTrim` dibuja en cada una `res/wood/<estilo>-plate.svg`
+  (120 x 30 mm, vetas más gruesas y bandas, de `tools/make_art.py`) recortada a la placa con las
+  esquinas redondeadas (NVG_ATOP sobre un rectángulo redondeado) y un borde oscuro fino. Las
+  etiquetas sobre la madera usan los colores del tema oscuro (`orbtheme::labelColor`), también
+  en el panel claro. Con "Orange" las placas quedan como antes.
+- "Background" suma "Grain, OpenRB blue": el mismo grano sobre el azul gris de los paneles del
+  rack de OpenRB-338 (`#5f7079`), con el contraste completo.

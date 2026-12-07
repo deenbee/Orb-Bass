@@ -19,12 +19,13 @@ Each module has its own panel, chosen with a right click (**Panel** in the conte
 - **Dark, 808 knobs** (red caps);
 - **Dark, 909 knobs** (dark caps with an orange pointer).
 
-**Trim** in the same menu sets the strips along the top and bottom edges: orange, or one of
+**Trim** in the same menu sets the strips along the top and bottom edges and the warm plates
+(the outputs, the CV input, the random section, the rows of jacks): orange, or one of
 OpenRB-338's woods (original, oak, walnut, cherry, ebony). New modules start with the original
-wood; patches saved before keep the orange strips.
+wood; patches saved before keep the orange.
 
 **Background** sets the panel's background: plain, or the grain of OpenRB-338's rack panels
-(only the background, under the plates).
+(only the background, under the plates), on the panel's own color or on OpenRB-338's blue.
 
 ![The three panels](docs/themes.png)
 

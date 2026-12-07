@@ -40,7 +40,7 @@ inline int defaultTheme() {
 struct Themed {
 	int theme = defaultTheme();
 	int trim = TRIM_ORIGINAL;
-	int grain = 0;  // the background: 0 plain, 1 grain
+	int grain = 0;  // the background: 0 plain, 1 grain, 2 grain in OpenRB-338's blue
 
 	void themeToJson(json_t* root) const {
 		json_object_set_new(root, "theme", json_integer(theme));
@@ -53,7 +53,7 @@ struct Themed {
 		json_t* w = json_object_get(root, "trim");
 		trim = w ? clamp((int) json_integer_value(w), 0, TRIMS_LEN - 1) : TRIM_ORANGE;
 		json_t* g = json_object_get(root, "grain");
-		grain = g ? clamp((int) json_integer_value(g), 0, 1) : 0;
+		grain = g ? clamp((int) json_integer_value(g), 0, 2) : 0;
 	}
 };
 
@@ -74,7 +74,7 @@ inline int trimOf(engine::Module* m) {
 }
 
 inline std::vector<std::string> backgroundNames() {
-	return {"Plain", "Grain"};
+	return {"Plain", "Grain", "Grain, OpenRB blue"};
 }
 
 inline int grainOf(engine::Module* m) {
@@ -105,12 +105,12 @@ inline std::shared_ptr<window::Svg> panelSvg(const std::string& name, int t, int
 inline void updatePanel(ModuleWidget* w, const std::string& name, int* shown) {
 	int g = grainOf(w->module);
 	int t = themeOf(w->module);
-	int key = 2 * t + g;
+	int key = 3 * t + g;
 	if (key == *shown)
 		return;
 	*shown = key;
 	if (SvgPanel* p = dynamic_cast<SvgPanel*>(w->getPanel()))
-		p->setBackground(panelSvg(name, t, g));
+		p->setBackground(panelSvg(name, t, g != 0));
 }
 
 // The grain background, after OpenRB-338's rack_grain (assets/ui/rack_grain.svg): a fine
@@ -185,7 +185,7 @@ inline std::vector<uint8_t> tile(NVGcolor base, float strength) {
 struct GrainBackground : widget::Widget {
 	engine::Module* module = nullptr;
 	NVGcontext* vgImages = nullptr;
-	int images[2] = {-1, -1};  // dark, light
+	int images[3] = {-1, -1, -1};  // dark, light, blue
 
 	GrainBackground(engine::Module* m, Vec size) {
 		module = m;
@@ -210,8 +210,11 @@ struct GrainBackground : widget::Widget {
 			int flags = NVG_IMAGE_REPEATX | NVG_IMAGE_REPEATY;
 			images[0] = nvgCreateImageRGBA(args.vg, grain::TILE, grain::TILE, flags, DARK.data());
 			images[1] = nvgCreateImageRGBA(args.vg, grain::TILE, grain::TILE, flags, LIGHT.data());
+			// rack_grain's own panel color
+			static const std::vector<uint8_t> BLUE = grain::tile(nvgRGB(0x5f, 0x70, 0x79), 1.f);
+			images[2] = nvgCreateImageRGBA(args.vg, grain::TILE, grain::TILE, flags, BLUE.data());
 		}
-		int img = images[isDark(themeOf(module)) ? 0 : 1];
+		int img = images[grainOf(module) == 2 ? 2 : isDark(themeOf(module)) ? 0 : 1];
 		if (img < 0)
 			return;
 		float s = mm2px(grain::TILE * grain::TEXEL_MM);
@@ -222,6 +225,41 @@ struct GrainBackground : widget::Widget {
 	}
 };
 
+// The warm plates of a panel (res/<name>.svg, fill #3a2a1e: outputs, transport, Random...),
+// in the panel's pixels. With a wood trim they are wood too.
+inline const std::vector<math::Rect>& warmPlates(const std::string& name) {
+	static std::map<std::string, std::vector<math::Rect>> cache;
+	auto it = cache.find(name);
+	if (it != cache.end())
+		return it->second;
+	std::vector<math::Rect>& v = cache[name];
+	std::shared_ptr<window::Svg> svg = Svg::load(asset::plugin(pluginInstance, "res/" + name + ".svg"));
+	if (svg && svg->handle) {
+		for (NSVGshape* sh = svg->handle->shapes; sh; sh = sh->next) {
+			// nanosvg's colors are 0xAABBGGRR
+			if (sh->fill.type == NSVG_PAINT_COLOR && sh->fill.color == 0xFF1E2A3Au)
+				v.push_back(math::Rect(Vec(sh->bounds[0], sh->bounds[1]),
+					Vec(sh->bounds[2] - sh->bounds[0], sh->bounds[3] - sh->bounds[1])));
+		}
+	}
+	return v;
+}
+
+// A label's color: the theme's, or the dark panel's light lettering where it sits on a wood
+// plate.
+inline NVGcolor labelColor(engine::Module* m, const std::string& panel, float xMm, float yMm, bool bright) {
+	int t = themeOf(m);
+	if (trimOf(m) != TRIM_ORANGE) {
+		Vec p = mm2px(Vec(xMm, yMm));
+		for (const math::Rect& r : warmPlates(panel))
+			if (r.contains(p)) {
+				t = DARK_808;
+				break;
+			}
+	}
+	return bright ? accentColor(t) : textColor(t);
+}
+
 // The wood trims over the panel's orange bars (3 mm, top and bottom), cut to the panel's width;
 // nothing for the orange trim. Cached in a framebuffer, redrawn when the trim changes.
 struct WoodTrim : widget::FramebufferWidget {
@@ -229,7 +267,8 @@ struct WoodTrim : widget::FramebufferWidget {
 	int shown = -2;
 
 	struct Strips : widget::Widget {
-		std::shared_ptr<window::Svg> svg;
+		std::shared_ptr<window::Svg> svg, plate;
+		std::vector<math::Rect> plates;
 		void draw(const DrawArgs& args) override {
 			if (!svg || !svg->handle)
 				return;
@@ -241,15 +280,42 @@ struct WoodTrim : widget::FramebufferWidget {
 				window::svgDraw(args.vg, svg->handle);
 				nvgRestore(args.vg);
 			}
+			if (!plate || !plate->handle)
+				return;
+			// each warm plate: its rounded shape first, then the wood drawn only over it
+			// (source-atop keeps the shape's coverage), then a thin dark edge
+			float rx = mm2px(1.5f);
+			int i = 0;
+			for (const math::Rect& r : plates) {
+				nvgSave(args.vg);
+				nvgScissor(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y);
+				nvgBeginPath(args.vg);
+				nvgRoundedRect(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y, rx);
+				nvgFillColor(args.vg, nvgRGB(0, 0, 0));
+				nvgFill(args.vg);
+				nvgGlobalCompositeOperation(args.vg, NVG_ATOP);
+				// a different part of the wood for each plate
+				nvgTranslate(args.vg, r.pos.x - mm2px(17.f * (i % 4)), r.pos.y - mm2px(3.f * (i % 3)));
+				window::svgDraw(args.vg, plate->handle);
+				nvgRestore(args.vg);
+				nvgBeginPath(args.vg);
+				nvgRoundedRect(args.vg, r.pos.x + 0.5f, r.pos.y + 0.5f, r.size.x - 1.f, r.size.y - 1.f, rx);
+				nvgStrokeColor(args.vg, nvgRGBA(0, 0, 0, 0x70));
+				nvgStrokeWidth(args.vg, 1.f);
+				nvgStroke(args.vg);
+				i++;
+			}
 		}
 	};
 	Strips* strips;
 
-	WoodTrim(engine::Module* m, Vec size) {
+	// `panel`: the panel's name (res/<panel>.svg), for its warm plates
+	WoodTrim(engine::Module* m, Vec size, const std::string& panel) {
 		module = m;
 		box.size = size;
 		strips = new Strips;
 		strips->box.size = size;
+		strips->plates = warmPlates(panel);
 		addChild(strips);
 	}
 
@@ -259,6 +325,8 @@ struct WoodTrim : widget::FramebufferWidget {
 			static const char* NAME[TRIMS_LEN] = {"", "original", "oak", "walnut", "cherry", "ebony"};
 			strips->svg = t == TRIM_ORANGE ? nullptr
 				: Svg::load(asset::plugin(pluginInstance, std::string("res/wood/") + NAME[t] + ".svg"));
+			strips->plate = t == TRIM_ORANGE ? nullptr
+				: Svg::load(asset::plugin(pluginInstance, std::string("res/wood/") + NAME[t] + "-plate.svg"));
 			shown = t;
 			setDirty();
 		}

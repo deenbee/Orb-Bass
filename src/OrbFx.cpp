@@ -426,8 +426,7 @@ struct FxLabels : TransparentWidget {
 		nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
 		for (const Label& l : labels) {
 			nvgFontSize(args.vg, l.size);
-			int t = orbtheme::themeOf(module);
-			nvgFillColor(args.vg, l.bright ? orbtheme::accentColor(t) : orbtheme::textColor(t));
+			nvgFillColor(args.vg, orbtheme::labelColor(module, "OrbFx", l.x, l.y, l.bright));
 			nvgText(args.vg, mm2px(l.x), mm2px(l.y), l.text, nullptr);
 		}
 	}
@@ -552,7 +551,7 @@ struct OrbFxWidget : ModuleWidget {
 		setModule(module);
 		setPanel(createPanel(asset::plugin(pluginInstance, "res/OrbFx.svg")));
 		orbtheme::updatePanel(this, "OrbFx", &shownTheme);
-		addChild(new orbtheme::WoodTrim(module, box.size));
+		addChild(new orbtheme::WoodTrim(module, box.size, "OrbFx"));
 		addChildBottom(new orbtheme::GrainBackground(module, box.size));
 
 		addChild(createWidget<ScrewSilver>(Vec(RACK_GRID_WIDTH, 0)));
