@@ -552,6 +552,7 @@ struct OrbFxWidget : ModuleWidget {
 		setModule(module);
 		setPanel(createPanel(asset::plugin(pluginInstance, "res/OrbFx.svg")));
 		orbtheme::updatePanel(this, "OrbFx", &shownTheme);
+		addChild(new orbtheme::WoodTrim(module, box.size));
 
 		addChild(createWidget<ScrewSilver>(Vec(RACK_GRID_WIDTH, 0)));
 		addChild(createWidget<ScrewSilver>(Vec(box.size.x - 2 * RACK_GRID_WIDTH, 0)));
@@ -643,6 +644,7 @@ struct OrbFxWidget : ModuleWidget {
 		OrbFxModule* module = getModule<OrbFxModule>();
 		menu->addChild(new MenuSeparator);
 		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
+		menu->addChild(createIndexPtrSubmenuItem("Trim", orbtheme::trimNames(), &module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Clock pulses per step",
 			{"1 (16ths)", "2", "3", "4 (16 PPQN)", "6 (24 PPQN)", "12 (48 PPQN)", "1 per beat (quarter notes)"},
 			&module->pulsesIndex));

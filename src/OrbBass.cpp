@@ -519,13 +519,13 @@ const float SWITCH_ROW = 62.f;
 const float CV_ROW1 = 79.5f;
 const float CV_ROW2 = 94.5f;
 const float GATE_ROW = 112.f;
-// the pattern keypad, between the voice and the sequencer: banks A-D on top, keys 1-8 in two
-// rows of four, SHUF and CLR under them, the PATTERN CV under those
+// the pattern keypad, between the voice and the sequencer: keys 1-8 in two rows of four, banks
+// A-D under them, SHUF and CLR under those, the PATTERN CV at the bottom
 const float PAD_CX = 81.16f;
 const float KEY = 7.4f;
 const float KEY_X[4] = {67.66f, 76.66f, 85.66f, 94.66f};
-const float BANK_Y = 20.f;
-const float KEY_Y[2] = {31.f, 41.f};
+const float BANK_Y = 41.f;
+const float KEY_Y[2] = {20.f, 30.f};
 const float FUNC_Y = 55.f;
 const float PAD_TOP = 13.2f, PAD_BOTTOM = 61.8f, PAD_LEFT = 62.9f, PAD_RIGHT = 99.42f;
 const float PATCV_Y = 80.5f;
@@ -812,8 +812,8 @@ struct StepEditor : OpaqueWidget {
 	}
 };
 
-// The pattern keypad, after OpenRB-338's: banks A-D on top, keys 1-8 in two rows of four, SHUF
-// and CLR under them. Pressing a bank keeps the pattern's number. The selected pattern's key is lit red; a red bar under a key marks the
+// The pattern keypad, after OpenRB-338's: keys 1-8 in two rows of four, banks A-D under them, SHUF
+// and CLR under those. Pressing a bank keeps the pattern's number. The selected pattern's key is lit red; a red bar under a key marks the
 // pattern still playing until the selected one takes over at the end of the bar. Drawn in
 // panel millimetres; the keys keep their own colors on every panel, in their dark wells.
 struct PatternKeypad : OpaqueWidget {
@@ -1051,6 +1051,7 @@ struct OrbBassWidget : ModuleWidget {
 		setModule(module);
 		setPanel(createPanel(asset::plugin(pluginInstance, "res/OrbBass.svg")));
 		orbtheme::updatePanel(this, "OrbBass", &shownTheme);
+		addChild(new orbtheme::WoodTrim(module, box.size));
 
 		addChild(createWidget<ScrewSilver>(Vec(RACK_GRID_WIDTH, 0)));
 		addChild(createWidget<ScrewSilver>(Vec(box.size.x - 2 * RACK_GRID_WIDTH, 0)));
@@ -1190,6 +1191,7 @@ struct OrbBassWidget : ModuleWidget {
 		OrbBassModule* module = getModule<OrbBassModule>();
 		menu->addChild(new MenuSeparator);
 		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
+		menu->addChild(createIndexPtrSubmenuItem("Trim", orbtheme::trimNames(), &module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Clock pulses per step",
 			{"1 (16ths)", "2", "3", "4 (16 PPQN)", "6 (24 PPQN)", "12 (48 PPQN)"}, &module->pulsesIndex));
 		menu->addChild(createBoolPtrMenuItem("Output soft limiter (untouched below 8 V, ceiling 10 V)", "",

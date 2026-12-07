@@ -17,6 +17,10 @@ Each module has its own panel, chosen with a right click (**Panel** in the conte
 - **Dark, 808 knobs** (red caps);
 - **Dark, 909 knobs** (dark caps with an orange pointer).
 
+**Trim** in the same menu sets the strips along the top and bottom edges: orange, or one of
+OpenRB-338's woods (original, oak, walnut, cherry, ebony). New modules start with the original
+wood; patches saved before keep the orange strips.
+
 ![The three panels](docs/themes.png)
 
 The knobs are OpenRB-338's own art (its `orb-ui-art` crate draws them in code, GPL-3.0),
@@ -47,7 +51,7 @@ the dark ones. Run it after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx
 **Sequencer**
 
 - 32 patterns of 16 steps in 4 banks (A-D, 8 patterns each), chosen on the PATTERN keypad
-  (banks A-D on top, keys 1-8 in two rows of four, after OpenRB-338's). The selected bank and
+  (keys 1-8 in two rows of four, banks A-D under them, after OpenRB-338's). The selected bank and
   key light red; a pattern change waits for the end of the playing pattern, marked meanwhile by
   a red bar on its key.
 - PATTERN CV: 1 V per pattern, counted from the key last pressed (after A1: 0 V = A1, 1 V = A2,
