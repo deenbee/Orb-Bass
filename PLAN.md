@@ -457,3 +457,26 @@ LP/BP de 2 polos cuyo corte sigue una envolvente que disparan 55 patrones de pas
   en el panel claro. Con "Orange" las placas quedan como antes.
 - "Background" suma "Grain, OpenRB blue": el mismo grano sobre el azul gris de los paneles del
   rack de OpenRB-338 (`#5f7079`), con el contraste completo.
+
+## 19. ORB Vinyl y ORB BCSH (2.7.0)
+
+Dos módulos nuevos con unidades del Master Rack de OpenRB-F38 (`master_rack.rs`): el simulador
+de vinilo (nombre "Vinyl", slug `Vinyl`, 20 HP) y el bitcrusher F38-BCSH ("BCSH", `BCSH`, 16 HP).
+Los nombres no repiten la marca: Rack muestra "ORB Vinyl" y "ORB BCSH".
+
+- Referencia Rust: `orb-bass-core/src/master.rs` (API C `src/orb_master.h`). Cada objeto es un
+  `MasterRack` entero, encendido, con todas las unidades apagadas salvo la suya (trim de 0 dB,
+  sin sub-clean, EQ, estéreo, saturación, compresor ni limitador): la salida es lo que hace el
+  rack con esa unidad. Port C++: `src/Master.cpp` (banderas estrictas, como `Effects.cpp`).
+  `test/master_test.cpp`: 400 guiones por unidad, ~35 M cuadros, bit a bit; detecta una
+  mutación de 1 ulp en el vinilo. El rack usa `sin`, `exp`, `pow` y `tanh` de la biblioteca de C:
+  la igualdad bit a bit vale con la misma biblioteca (la prueba enlaza las dos juntas).
+- Módulos: estéreo (IN R normalizado a IN L, OUT L con la mezcla mono si OUT R no está
+  conectado), bloques de 64 a 44,1 kHz con el remuestreo de ORB FX, ahora compartido en
+  `src/StereoBlocks.hpp`. Vinyl: CRACKLE, DENSITY, HISS, RUMBLE, WEAR, CART, WOW, FLUTTER, MIX con
+  CV, ON, 33/45, RUN (con cable, el disco gira solo con RUN alto) y el disco girando en el visor.
+  BCSH: ON, MODE (+CV), RATE, BITS, MIX, LEVEL con CV; el visor muestra el modo, bits, frecuencia,
+  un seno escalonado y el pico.
+- Prueba de los módulos (fuera del repo, enlazada a libRack): a 44,1/48/96 kHz, apagados dejan
+  pasar la entrada al mismo nivel; el vinilo hace ruido en silencio y se calla con RUN bajo; el
+  BCSH a 1 bit da una cuadrada; salidas finitas y dentro de ±10 V.

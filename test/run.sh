@@ -2,7 +2,8 @@
 # Builds and runs the plugin's tests with MSYS2's g++:
 # - seq_test: the sequencer and the Random generator;
 # - voice_test: the C++ voice against the Rust engine;
-# - fx_test: the C++ effects (distortion, delay, compressor) against the Rust engine.
+# - fx_test: the C++ effects (distortion, delay, compressor) against the Rust engine;
+# - pcf_test, master_test: the C++ PCF, vinyl unit and bitcrusher against the Rust engine.
 # The two need cargo and the Rust target x86_64-pc-windows-gnu; skip them with NO_RUST=1.
 # The voice and the effects are compiled with the flags Rack's compile.mk uses plus the ones the
 # Makefile adds for Tb303.cpp and Effects.cpp, so the tests check the code as the plugin builds it.
@@ -67,3 +68,17 @@ g++ -o "$out/pcf_test.exe" "$out/pcf_test.o" "$out/orb_pcf.o" "$out/Pcf.o" \
 	../orb-bass-core/target/x86_64-pc-windows-gnu/release/liborb_bass_core.a \
 	-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp
 "$out/pcf_test.exe"
+
+MRENAME=""
+for f in vinyl_new vinyl_free vinyl_set_param vinyl_process vinyl_turn bcsh_new bcsh_free bcsh_set_param bcsh_process bcsh_peak; do
+	MRENAME="$MRENAME -Dorb_$f=cpp_orb_$f"
+done
+g++ $RACK $STRICT -c ../src/Master.cpp -o "$out/Master.o"
+g++ $RACK $MRENAME -c ../src/orb_master.cpp -o "$out/orb_master.o"
+g++ $RACK $MRENAME -c master_test.cpp -o "$out/master_test.o"
+g++ $RACK -c rust_master_ref.cpp -o "$out/rust_master_ref.o"
+g++ -o "$out/master_test.exe" "$out/master_test.o" "$out/orb_master.o" "$out/Master.o" \
+	"$out/rust_master_ref.o" \
+	../orb-bass-core/target/x86_64-pc-windows-gnu/release/liborb_bass_core.a \
+	-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp
+"$out/master_test.exe"

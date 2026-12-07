@@ -1,7 +1,7 @@
 {
   "slug": "ORB",
   "name": "ORB",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "license": "GPL-3.0-only",
   "brand": "ORB",
   "author": "deenbee",
@@ -37,6 +37,26 @@
       "tags": [
         "Filter",
         "Effect"
+      ]
+    },
+    {
+      "slug": "Vinyl",
+      "name": "Vinyl",
+      "description": "Vinyl simulator: wow and flutter, crackle, hiss, rumble, wear and four cartridges, sample-exact port of the OpenRB-F38 master rack's vinyl unit",
+      "tags": [
+        "Effect",
+        "Noise",
+        "Stereo"
+      ]
+    },
+    {
+      "slug": "BCSH",
+      "name": "BCSH",
+      "description": "Bitcrusher: sample rate and bit depth reduction in three modes (bitcrush, high crush, sine crush), sample-exact port of the OpenRB-F38 master rack's F38-BCSH",
+      "tags": [
+        "Distortion",
+        "Effect",
+        "Stereo"
       ]
     }
   ],

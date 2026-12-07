@@ -7,4 +7,6 @@ void init(Plugin* p) {
 	p->addModel(modelOrbBass);
 	p->addModel(modelOrbFx);
 	p->addModel(modelOrbPcf);
+	p->addModel(modelOrbVinyl);
+	p->addModel(modelOrbBcsh);
 }

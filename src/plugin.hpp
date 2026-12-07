@@ -8,3 +8,5 @@ extern Plugin* pluginInstance;
 extern Model* modelOrbBass;
 extern Model* modelOrbFx;
 extern Model* modelOrbPcf;
+extern Model* modelOrbVinyl;
+extern Model* modelOrbBcsh;

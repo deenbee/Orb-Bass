@@ -8,6 +8,8 @@ Modules for [VCV Rack 2](https://vcvrack.com) ported sample-exactly from the Ope
 - **ORB FX**: the engine's distortion, delay and compressor in series.
 - **ORB PCF**: the engine's pattern controlled filter, a filter whose envelope 55 step
   patterns trigger in time with a clock.
+- **ORB Vinyl**: the vinyl simulator of OpenRB-F38's master rack.
+- **ORB BCSH**: the F38-BCSH bitcrusher of OpenRB-F38's master rack.
 
 ![ORB Bass](docs/orb-bass.png)
 
@@ -127,6 +129,44 @@ the TEMPO knob while nothing is patched to CLOCK. A pattern has 1 to 32 steps of
 - IN: 5 V is the filter's full scale. OUT has the same soft limiter as the other modules. It runs
   in 64-sample blocks at 44.1 kHz like ORB FX, with the same few ms of latency.
 
+## ORB Vinyl (20 HP)
+
+![ORB Vinyl](docs/orb-vinyl.png)
+
+Stereo in, stereo out: the vinyl unit of OpenRB-F38's master rack, a record played on a
+turntable.
+
+- **CRACKLE** and **DENSITY** (about 2 to 120 crackles a second), **HISS**, **RUMBLE** (the
+  motor's) and **WEAR** (the record's age: more noise, fewer highs, more flutter and grit).
+- **CART**: the cartridge, moving magnet, moving coil, ceramic (a portable player: narrow band,
+  pushed mids) or shellac (a 78: about 300 Hz to 5 kHz and much noise).
+- **WOW** (a slow pitch drift, once per turn of the record: **33/45** sets the turn) and
+  **FLUTTER** (a fast wobble, 6.2 and 10.7 Hz); **MIX**, dry to wet.
+- A CV for every knob (±10 V = ±100 %; CART: 1 V per cartridge). **RUN**: while patched, the
+  record turns only while it is high; its noise and its wow fade in and out over about 150 ms.
+- The noise comes from a generator with a fixed seed, as in the original (two runs of the same
+  patch are equal); switching the unit on starts it again.
+- IN R is normalled to IN L; with OUT R unpatched, OUT L carries the mono mix. 5 V is full scale;
+  the outputs have the same soft limiter as the other modules. It runs in 64-sample blocks at
+  44.1 kHz with the same resampling as ORB FX, plus the unit's own delay of 192 samples (4.4 ms),
+  which lets the wow move the sound both ways.
+
+## ORB BCSH (16 HP)
+
+![ORB BCSH](docs/orb-bcsh.png)
+
+Stereo in, stereo out: OpenRB-F38's F38-BCSH bitcrusher.
+
+- **MODE**: **bitcrush** (the signal held at the RATE, then a hard staircase), **high crush**
+  (only what is above 250 Hz: the bass stays clean) or **sine crush** (rounded steps, fewer harsh
+  harmonics), with a CV (1 V per mode).
+- **RATE** (44.1 kHz down to 1 kHz, exponential), **BITS** (16 down to 1; fractional depths step
+  smoothly between whole ones), **MIX** and **LEVEL** (-24 to +6 dB), each with a CV
+  (±10 V: the whole rate range, ±15 bits, ±100 %, ±30 dB).
+- The display shows the mode, the bits and the rate, a sine as the crusher steps it, and the
+  crushed signal's peak.
+- Inputs, outputs, scale, limiter and latency as ORB Vinyl's (without the 192-sample delay).
+
 ## Building
 
 The plugin is plain C++ and builds with the Rack SDK like any other plugin:
@@ -140,7 +180,7 @@ make install    # the .vcvplugin into Rack's user plugin folder
 On Windows, `sh build.sh install` runs the build with MSYS2's tools (it passes `TMP`/`TEMP`,
 which MSYS2's runtime drops; without them g++ fails with "Error 3").
 
-`src/Tb303.cpp`, `src/Effects.cpp` and `src/Pcf.cpp` must keep IEEE double arithmetic as written: the Makefile
+`src/Tb303.cpp`, `src/Effects.cpp`, `src/Pcf.cpp` and `src/Master.cpp` must keep IEEE double arithmetic as written: the Makefile
 compiles them with `-fno-unsafe-math-optimizations -ffp-contract=off`, overriding Rack's
 `-funsafe-math-optimizations`.
 
@@ -158,14 +198,19 @@ compiles them with `-fno-unsafe-math-optimizations -ffp-contract=off`, overridin
 - `test/pcf_test.cpp`: the C++ PCF against the Rust engine, bit for bit (output, parameter and
   meter bytes, envelope), over 1500 random scripts of parameter changes, song positions (steady,
   jumps, resets) and inputs (about 24 million samples).
+- `test/master_test.cpp`: the C++ vinyl unit and bitcrusher against OpenRB-F38's master rack,
+  bit for bit (outputs, the record's turn, the crusher's peak), over 400 random scripts each of
+  parameter changes (also out of range), on/off and run/stop, block lengths and stereo input
+  (about 35 million frames). The master rack uses the C library's `sin`, `exp`, `pow` and `tanh`;
+  the two match bit for bit where they share it, as the test does.
 
-The last three need `orb-bass-core` (below), cargo and the `x86_64-pc-windows-gnu` target;
+The last four need `orb-bass-core` (below), cargo and the `x86_64-pc-windows-gnu` target;
 `NO_RUST=1` skips them.
 
 ## orb-bass-core
 
-`orb-bass-core/` is a small Rust crate with the same C APIs (`src/orb_bass.h`, `src/orb_fx.h`, `src/orb_pcf.h`)
-over `orb-engine` itself. It is not part of the plugin: it is the reference the tests compare
+`orb-bass-core/` is a small Rust crate with the same C APIs (`src/orb_bass.h`, `src/orb_fx.h`, `src/orb_pcf.h`,
+`src/orb_master.h`) over `orb-engine` itself. It is not part of the plugin: it is the reference the tests compare
 against, and it generates `src/Tb303Tables.cpp`, `src/EffectsTables.cpp` and `src/PcfTables.cpp`
 (`cargo test write_cpp_tables -- --ignored`, `write_cpp_fx_tables`, `write_cpp_pcf_tables`). It expects an
 OpenRB-338 checkout at the path in `orb-bass-core/Cargo.toml`.

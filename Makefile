@@ -25,3 +25,4 @@ build/src/Tb303.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=
 # The same for the effects (test/fx_test.cpp).
 build/src/Effects.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=off
 build/src/Pcf.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=off
+build/src/Master.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=off
