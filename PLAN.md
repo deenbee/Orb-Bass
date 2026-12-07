@@ -370,3 +370,20 @@ pequeñas), así que se cambian en su sitio. El mismo script hace los paneles cl
 los oscuros cambiando sus colores. `src/Theme.hpp` tiene el tema, las perillas y los colores
 de las letras; las capturas de los tres temas salen de `make EXTRA_FLAGS=-DORB_SCREENSHOT_THEME=n`
 con `Rack -t`.
+
+## 13. Teclado de patterns (2.3.0)
+
+Los botones de pattern salen del editor de pasos a un teclado vertical, estilo calculadora como
+el de OpenRB-338, entre la voz y el secuenciador: teclas 1-8 en dos columnas, SHUF y CLR
+debajo, y una entrada PATTERN CV. El panel pasa de 50 a 54 HP (todo lo de la derecha se corre
+20,32 mm); en un patch viejo el módulo crece hacia la derecha y Rack empuja a los vecinos.
+
+- Las teclas (blancas, la elegida en rojo con su brillo en la capa de luz) se dibujan en NanoVG
+  sobre dos pozos oscuros del SVG, iguales en los tres temas.
+- Pattern elegido = (tecla + offset del CV) mod 8. El offset son voltios enteros con histéresis
+  (cambia cuando el voltaje se aleja más de 0,6 V del último entero). Al pulsar una tecla se
+  guarda la tecla que, con el CV de ese momento, da justo ese pattern: la tecla siempre gana y
+  el CV mueve desde ahí. Sin cable el offset es 0.
+- La selección la hace `process()` (`updatePattern`), no la interfaz: la tecla solo deja
+  `patternKey`. El patch guarda `pattern` = la tecla, como antes guardaba el pattern elegido.
+- El editor pierde la fila PAT: LEN arriba (23 mm) y el piano un poco más alto (4,4 mm por fila).

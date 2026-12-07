@@ -23,7 +23,7 @@ The knobs are OpenRB-338's own art (its `orb-ui-art` crate draws them in code, G
 adapted for Rack's SVG renderer by `tools/make_art.py`, which also makes the light panels from
 the dark ones. Run it after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx.svg`).
 
-## ORB Bass (50 HP)
+## ORB Bass (54 HP)
 
 **Voice**
 
@@ -46,8 +46,13 @@ the dark ones. Run it after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx
 
 **Sequencer**
 
-- 8 patterns of 16 steps; a pattern change waits for the end of the playing pattern.
-- Per pattern: length (LEN row) and shuffle (SHUF). The SHUFFLE knob sets the amount: it delays
+- 8 patterns of 16 steps, chosen on the PATTERN keypad (keys 1-8 in two columns, after
+  OpenRB-338's). The selected key lights red; a pattern change waits for the end of the playing
+  pattern, marked meanwhile by a red bar on its key.
+- PATTERN CV: 1 V per pattern, counted from the key last pressed (after key 1: 0 V = 1 ...
+  7 V = 8; negative volts count down, and it wraps). A voltage must pass 0.6 V beyond the last
+  whole volt to move, so a CV near a boundary does not flicker.
+- Per pattern: length (LEN row) and shuffle (SHUF key). CLR clears the selected pattern. The SHUFFLE knob sets the amount: it delays
   the second 16th of each 8th.
 - Per step: a note C..C, UP/DOWN octave, GATE (off = rest), ACC, SLIDE. Click a note again to
   turn it into a rest. A rest with SLIDE (a "slide rest", gray) holds the previous note.

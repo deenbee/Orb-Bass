@@ -118,6 +118,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		CLOCK_INPUT,
 		RESET_INPUT,
 		RANDOM_INPUT,
+		PATTERN_INPUT,
 		INPUTS_LEN
 	};
 	enum OutputId { OUT_OUTPUT, SEQ_GATE_OUTPUT, SEQ_VOCT_OUTPUT, SEQ_ACC_OUTPUT, OUTPUTS_LEN };
@@ -150,6 +151,10 @@ struct OrbBassModule : Module, orbtheme::Themed {
 	int64_t minGateOffAt = 0;
 	bool voiceGate = false;  // the GATE mode's gate as the voice has it
 	bool lastSeqMode = false;
+	// the pattern keys: the key last pressed and the PATTERN CV's offset in patterns (whole
+	// volts, with hysteresis); the selected pattern is their sum, modulo 8
+	int patternKey = 0;
+	int cvOffset = 0;
 
 	// what the last note-on played, for the lights and the SEQ outputs
 	int lastSemitone = ORB_BASS_SEMITONE_C4;
@@ -188,6 +193,8 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		configInput(RESET_INPUT, "Reset (SEQ mode: the next clock plays step 1)");
 		configButton(RANDOM_PARAM, "Randomize the pattern being edited");
 		configInput(RANDOM_INPUT, "Randomize trigger (the pattern being edited)");
+		configInput(PATTERN_INPUT,
+			"Pattern CV (1 V per pattern, counted from the key last pressed: after key 1, 0 V = 1 ... 7 V = 8; wraps)");
 		// orb-ui's Random defaults (tb303_editor.rs, RandomSettings)
 		configParam(RAND_NOTES_PARAM, 0.f, 100.f, 75.f, "Random: steps that play a note", "%");
 		configParam(RAND_ACCENT_PARAM, 0.f, 100.f, 25.f, "Random: notes with an accent", "%");
@@ -231,6 +238,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		seq.patterns[0] = demoPattern();
 		seq.reset();
 		seq.current = seq.pending = 0;
+		patternKey = cvOffset = 0;
 		pulsesIndex = 0;
 		minGate = true;
 		limiter = true;
@@ -355,6 +363,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 
 	void process(const ProcessArgs& args) override {
 		now++;
+		updatePattern();
 		bool button = randomButton.process(params[RANDOM_PARAM].getValue() > 0.5f);
 		bool trig = randomTrigger.process(inputs[RANDOM_INPUT].getVoltage(), 0.1f, GATE_HIGH);
 		if (button || trig)
@@ -401,9 +410,30 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		lights[RANDOM_LIGHT].setBrightness(randomLight.process(args.sampleTime) ? 1.f : 0.f);
 	}
 
+	// The PATTERN CV's offset: it moves a pattern once the voltage is 0.6 V past the last
+	// whole volt, so a CV near a boundary does not flicker between two patterns.
+	void updatePattern() {
+		if (inputs[PATTERN_INPUT].isConnected()) {
+			float v = clamp(inputs[PATTERN_INPUT].getVoltage(), -10.f, 10.f);
+			if (std::fabs(v - cvOffset) > 0.6f)
+				cvOffset = (int) std::round(v);
+		}
+		else {
+			cvOffset = 0;
+		}
+		int p = ((patternKey + cvOffset) % orbseq::PATTERNS + orbseq::PATTERNS) % orbseq::PATTERNS;
+		if (p != seq.pending)
+			seq.selectPattern(p);
+	}
+
+	// A key press selects pattern `p` at the CV as it is now.
+	void pressPatternKey(int p) {
+		patternKey = ((p - cvOffset) % orbseq::PATTERNS + orbseq::PATTERNS) % orbseq::PATTERNS;
+	}
+
 	json_t* dataToJson() override {
 		json_t* root = json_object();
-		json_object_set_new(root, "pattern", json_integer(seq.pending));
+		json_object_set_new(root, "pattern", json_integer(patternKey));
 		json_object_set_new(root, "pulsesPerStep", json_integer(PULSES_PER_STEP[pulsesIndex]));
 		json_object_set_new(root, "minGate", json_boolean(minGate));
 		json_object_set_new(root, "limiter", json_boolean(limiter));
@@ -460,7 +490,8 @@ struct OrbBassModule : Module, orbtheme::Themed {
 			seq.patterns[p] = pat;
 		}
 		if (json_t* p = json_object_get(root, "pattern")) {
-			seq.current = seq.pending = clamp((int) json_integer_value(p), 0, orbseq::PATTERNS - 1);
+			patternKey = clamp((int) json_integer_value(p), 0, orbseq::PATTERNS - 1);
+			seq.current = seq.pending = patternKey;
 		}
 		if (json_t* pp = json_object_get(root, "pulsesPerStep")) {
 			int v = (int) json_integer_value(pp);
@@ -476,9 +507,9 @@ struct OrbBassModule : Module, orbtheme::Themed {
 	}
 };
 
-// The panel layout in millimetres (40 HP), shared by the widgets, the labels and the editor.
+// The panel layout in millimetres (54 HP), shared by the widgets, the labels and the editor.
 namespace layout {
-const float PANEL_W = 254.f;  // 50 HP
+const float PANEL_W = 274.32f;  // 54 HP
 // the voice, left
 const float COL3[3] = {11.f, 30.48f, 49.96f};
 const float COL4[4] = {8.5f, 22.5f, 38.5f, 52.5f};
@@ -488,26 +519,35 @@ const float SWITCH_ROW = 62.f;
 const float CV_ROW1 = 78.f;
 const float CV_ROW2 = 93.f;
 const float GATE_ROW = 112.f;
-// the sequencer, right
+// the pattern keypad, between the voice and the sequencer: keys 1-8 in two columns,
+// SHUF and CLR under them, the PATTERN CV under those
+const float PAD_CX = 71.f;
+const float KEY = 7.4f;
+const float KEY_X[2] = {66.85f, 75.15f};
+const float KEY_Y[4] = {18.f, 27.f, 36.f, 45.f};
+const float FUNC_Y = 57.f;
+const float PAD_TOP = 13.2f, PAD_BOTTOM = 61.8f, PAD_LEFT = 62.9f, PAD_RIGHT = 79.1f;
+const float PATCV_Y = 80.5f;
+// the sequencer, right of the keypad
+const float SEQ_DX = 20.32f;  // the keypad's width: everything right of it moved by it
 const float TOP_ROW = 13.f;
-const float MODE_X = 71.f;
-const float CLOCK_X = 85.f;
-const float RESET_X = 98.f;
-const float SHUFFLE_X = 112.f;
-const float SEQ_OUT_X[3] = {165.f, 178.f, 191.f};
+const float MODE_X = 71.f + SEQ_DX;
+const float CLOCK_X = 85.f + SEQ_DX;
+const float RESET_X = 98.f + SEQ_DX;
+const float SHUFFLE_X = 112.f + SEQ_DX;
+const float SEQ_OUT_X[3] = {165.f + SEQ_DX, 178.f + SEQ_DX, 191.f + SEQ_DX};
 // the step editor's grid
-const float GRID_X = 77.f;
+const float GRID_X = 77.f + SEQ_DX;
 const float COL_W = 7.6f;
-const float LABEL_X = 70.5f;
-const float EDITOR_X = 64.f;  // the editor widget's left edge
-const float PAT_Y = 23.f, PAT_H = 5.f;
-const float LEN_Y = 30.f, LEN_H = 4.f;
-const float NOTE_Y = 35.f, NOTE_H = 4.f;  // 13 rows, the high C on top
+const float LABEL_X = 70.5f + SEQ_DX;
+const float EDITOR_X = 64.f + SEQ_DX;  // the editor widget's left edge
+const float LEN_Y = 23.f, LEN_H = 4.5f;
+const float NOTE_Y = 29.5f, NOTE_H = 4.4f;  // 13 rows, the high C on top
 const float FLAG_Y = 89.f, FLAG_H = 5.f;  // GATE, UP, DOWN, ACC, SLIDE
 const int FLAGS = 5;
 // the Random section, right
-const float RAND_CX = 228.6f;
-const float RAND_X[2] = {217.f, 240.f};
+const float RAND_CX = 228.6f + SEQ_DX;
+const float RAND_X[2] = {217.f + SEQ_DX, 240.f + SEQ_DX};
 const float RAND_TOP = 22.f;
 const float RAND_ROWS[4] = {42.f, 62.f, 82.f, 102.f};
 }  // namespace layout
@@ -549,7 +589,7 @@ struct PanelLabels : TransparentWidget {
 	}
 };
 
-// The step editor: pattern buttons and the shuffle flag, the length row, a one-octave piano
+// The step editor: the length row, a one-octave piano
 // roll and the GATE/UP/DOWN/ACC/SLIDE rows, 16 columns. Drawn and clicked in panel millimetres.
 struct StepEditor : OpaqueWidget {
 	OrbBassModule* module = nullptr;
@@ -620,50 +660,13 @@ struct StepEditor : OpaqueWidget {
 		nvgFontFaceId(vg, font->handle);
 		nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
 		const orbseq::Pattern& p = *pattern();
-		int current = module ? module->seq.current : 0;
-		int pending = module ? module->seq.pending : 0;
 		int pos = module && module->params[OrbBassModule::MODE_PARAM].getValue() > 0.5f
 			? module->seq.pos : -1;
 		const NVGcolor CELL = nvgRGB(0x30, 0x32, 0x3a);
 		const NVGcolor CELL_BLACK = nvgRGB(0x1f, 0x20, 0x25);
 		const NVGcolor CELL_OUT = nvgRGB(0x1a, 0x1a, 0x1e);
-		const NVGcolor BUTTON = nvgRGB(0x3a, 0x3d, 0x46);
 		const NVGcolor INK = nvgRGB(0x10, 0x10, 0x10);
 		char num[4];
-
-		// pattern buttons, SHUF, CLEAR
-		if (!lit)
-			text(vg, LABEL_X, PAT_Y + PAT_H / 2, 6.5f, TEXT, "PAT");
-		for (int i = 0; i < orbseq::PATTERNS; i++) {
-			float x = GRID_X + i * COL_W;
-			snprintf(num, sizeof(num), "%d", i + 1);
-			if (!lit) {
-				rect(vg, x + 0.4f, PAT_Y, COL_W - 0.8f, PAT_H, BUTTON);
-				if (i != pending)
-					text(vg, x + COL_W / 2, PAT_Y + PAT_H / 2, 7.f, TEXT, num);
-			}
-			else {
-				if (i == pending) {
-					led(vg, x + 0.4f, PAT_Y, COL_W - 0.8f, PAT_H, ORANGE);
-					text(vg, x + COL_W / 2, PAT_Y + PAT_H / 2, 7.f, INK, num);
-				}
-				if (i == current && i != pending)
-					led(vg, x + 0.4f, PAT_Y + PAT_H - 1.f, COL_W - 0.8f, 1.f, ORANGE);
-			}
-		}
-		float shufX = GRID_X + 9 * COL_W;
-		if (!lit) {
-			rect(vg, shufX + 0.4f, PAT_Y, 2 * COL_W - 0.8f, PAT_H, BUTTON);
-			if (!p.shuffle)
-				text(vg, shufX + COL_W, PAT_Y + PAT_H / 2, 6.5f, TEXT, "SHUF");
-			float clrX = GRID_X + 12 * COL_W;
-			rect(vg, clrX + 0.4f, PAT_Y, 2 * COL_W - 0.8f, PAT_H, BUTTON);
-			text(vg, clrX + COL_W, PAT_Y + PAT_H / 2, 6.5f, TEXT, "CLEAR");
-		}
-		else if (p.shuffle) {
-			led(vg, shufX + 0.4f, PAT_Y, 2 * COL_W - 0.8f, PAT_H, ORANGE);
-			text(vg, shufX + COL_W, PAT_Y + PAT_H / 2, 6.5f, INK, "SHUF");
-		}
 
 		// the length row: step numbers, click sets the length; the playing step lights up
 		if (!lit)
@@ -776,17 +779,7 @@ struct StepEditor : OpaqueWidget {
 		orbseq::Pattern& p = seq.patterns[seq.pending];
 		orbseq::Step& s = p.steps[col];
 		bool handled = true;
-		if (ymm >= PAT_Y && ymm < PAT_Y + PAT_H) {
-			if (col < orbseq::PATTERNS)
-				seq.selectPattern(col);
-			else if (col == 9 || col == 10)
-				p.shuffle = !p.shuffle;
-			else if (col == 12 || col == 13)
-				p = orbseq::Pattern();
-			else
-				handled = false;
-		}
-		else if (ymm >= LEN_Y && ymm < LEN_Y + LEN_H) {
+		if (ymm >= LEN_Y && ymm < LEN_Y + LEN_H) {
 			p.length = col + 1;
 		}
 		else if (ymm >= NOTE_Y && ymm < NOTE_Y + 13 * NOTE_H) {
@@ -815,6 +808,183 @@ struct StepEditor : OpaqueWidget {
 			e.consume(this);
 		else
 			OpaqueWidget::onButton(e);
+	}
+};
+
+// The pattern keypad, after OpenRB-338's: keys 1-8 in two columns as on a calculator, SHUF and
+// CLR under them. The selected pattern's key is lit red; a red bar under a key marks the
+// pattern still playing until the selected one takes over at the end of the bar. Drawn in
+// panel millimetres; the keys keep their own colors on every panel, in their dark wells.
+struct PatternKeypad : OpaqueWidget {
+	OrbBassModule* module = nullptr;
+	int pressed = -1;  // the key under the mouse button, for its pushed-in look (0-7, 8 SHUF, 9 CLR)
+
+	static Vec keyPos(int k) {
+		using namespace layout;
+		if (k < orbseq::PATTERNS)
+			return Vec(KEY_X[k % 2], KEY_Y[k / 2]);
+		return Vec(KEY_X[k - orbseq::PATTERNS], FUNC_Y);
+	}
+
+	static int keyAt(Vec mm) {
+		using namespace layout;
+		for (int k = 0; k < orbseq::PATTERNS + 2; k++) {
+			Vec c = keyPos(k);
+			if (std::fabs(mm.x - c.x) <= KEY / 2 && std::fabs(mm.y - c.y) <= KEY / 2)
+				return k;
+		}
+		return -1;
+	}
+
+	static void keycap(NVGcontext* vg, Vec c, bool lit, bool down) {
+		using namespace layout;
+		float h = KEY / 2;
+		float x = mm2px(c.x - h), y = mm2px(c.y - h + (down ? 0.25f : 0.f)), w = mm2px(KEY);
+		float r = mm2px(0.9f);
+		if (!lit) {
+			// its shadow in the well
+			nvgBeginPath(vg);
+			nvgRoundedRect(vg, x, y + mm2px(down ? 0.2f : 0.5f), w, w, r);
+			nvgFillColor(vg, nvgRGBA(0, 0, 0, 0x90));
+			nvgFill(vg);
+		}
+		nvgBeginPath(vg);
+		nvgRoundedRect(vg, x, y, w, w, r);
+		NVGcolor top = lit ? nvgRGB(0xff, 0xf6, 0xf3) : nvgRGB(0xff, 0xff, 0xff);
+		NVGcolor mid = lit ? nvgRGB(0xff, 0xc9, 0xbf) : nvgRGB(0xe4, 0xe6, 0xe8);
+		NVGcolor bottom = lit ? nvgRGB(0xff, 0x8c, 0x7c) : nvgRGB(0xb8, 0xbc, 0xc1);
+		if (down) {
+			top = nvgLerpRGBA(top, mid, 0.5f);
+			bottom = nvgLerpRGBA(bottom, nvgRGB(0x80, 0x80, 0x80), 0.15f);
+		}
+		nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + w * 0.5f, top, mid));
+		nvgFill(vg);
+		nvgBeginPath(vg);
+		nvgRoundedRect(vg, x, y + w * 0.5f, w, w * 0.5f, r);
+		nvgFillPaint(vg, nvgLinearGradient(vg, x, y + w * 0.5f, x, y + w, mid, bottom));
+		nvgFill(vg);
+		// the highlight band across the top
+		nvgBeginPath(vg);
+		nvgRoundedRect(vg, x + mm2px(0.5f), y + mm2px(0.35f), w - mm2px(1.f), mm2px(1.4f), mm2px(0.6f));
+		nvgFillColor(vg, nvgRGBA(0xff, 0xff, 0xff, lit ? 0x70 : 0x90));
+		nvgFill(vg);
+		nvgBeginPath(vg);
+		nvgRoundedRect(vg, x, y, w, w, r);
+		nvgStrokeColor(vg, lit ? nvgRGB(0xe5, 0x3b, 0x2d) : nvgRGB(0x5d, 0x61, 0x66));
+		nvgStrokeWidth(vg, mm2px(0.25f));
+		nvgStroke(vg);
+	}
+
+	static void glow(NVGcontext* vg, Vec c) {
+		using namespace layout;
+		float bloom = settings::haloBrightness;
+		if (bloom <= 0.f)
+			return;
+		float h = KEY / 2, g = 0.6f + 3.f * bloom;
+		nvgBeginPath(vg);
+		nvgRect(vg, mm2px(c.x - h - g), mm2px(c.y - h - g), mm2px(KEY + 2 * g), mm2px(KEY + 2 * g));
+		NVGcolor inner = nvgRGBAf(1.f, 0.23f, 0.18f, std::min(1.f, 1.8f * bloom));
+		NVGcolor outer = inner;
+		outer.a = 0.f;
+		nvgFillPaint(vg, nvgBoxGradient(vg, mm2px(c.x - h), mm2px(c.y - h), mm2px(KEY), mm2px(KEY),
+			mm2px(0.9f), mm2px(2 * g), inner, outer));
+		nvgGlobalCompositeBlendFunc(vg, NVG_ONE_MINUS_DST_COLOR, NVG_ONE);
+		nvgFill(vg);
+		nvgGlobalCompositeOperation(vg, NVG_SOURCE_OVER);
+	}
+
+	static void ink(NVGcontext* vg, Vec c, bool lit, float size, const char* s) {
+		nvgFontSize(vg, size);
+		nvgFillColor(vg, lit ? nvgRGB(0xa8, 0x25, 0x1b) : nvgRGB(0x3c, 0x40, 0x46));
+		nvgText(vg, mm2px(c.x), mm2px(c.y + 0.3f), s, nullptr);
+	}
+
+	void draw(const DrawArgs& args) override {
+		paint(args.vg, false);
+		Widget::draw(args);
+	}
+
+	void drawLayer(const DrawArgs& args, int layer) override {
+		if (layer == 1)
+			paint(args.vg, true);
+		Widget::drawLayer(args, layer);
+	}
+
+	// The keys as they are (`lit` false), or the lit keys over them in the light layer.
+	void paint(NVGcontext* vg, bool lit) {
+		std::shared_ptr<window::Font> font = panelFont();
+		if (!font)
+			return;
+		nvgSave(vg);
+		nvgTranslate(vg, -box.pos.x, -box.pos.y);
+		nvgFontFaceId(vg, font->handle);
+		nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+		int pending = module ? module->seq.pending : 0;
+		int current = module ? module->seq.current : 0;
+		bool shuffle = module && module->seq.patterns[pending].shuffle;
+		char num[4];
+		for (int k = 0; k < orbseq::PATTERNS + 2; k++) {
+			Vec c = keyPos(k);
+			bool on = k < orbseq::PATTERNS ? k == pending : k == orbseq::PATTERNS && shuffle;
+			bool down = k == pressed;
+			if (on != lit)
+				continue;
+			if (lit)
+				glow(vg, c);
+			keycap(vg, c, on, down);
+			if (k < orbseq::PATTERNS) {
+				snprintf(num, sizeof(num), "%d", k + 1);
+				ink(vg, c + Vec(0, down ? 0.25f : 0.f), on, 11.f, num);
+			}
+			else {
+				ink(vg, c + Vec(0, down ? 0.25f : 0.f), on, 6.5f, k == orbseq::PATTERNS ? "SHUF" : "CLR");
+			}
+		}
+		// the pattern still playing, when another is selected
+		if (lit && current != pending) {
+			Vec c = keyPos(current);
+			float h = layout::KEY / 2;
+			StepEditor::led(vg, c.x - h + 1.2f, c.y + h - 1.6f, layout::KEY - 2.4f, 0.9f,
+				nvgRGB(0xff, 0x3b, 0x2d));
+		}
+		nvgRestore(vg);
+	}
+
+	Vec toMm(Vec p) {
+		return (p + box.pos).mult(MM_PER_IN / SVG_DPI);
+	}
+
+	void onButton(const ButtonEvent& e) override {
+		if (e.button != GLFW_MOUSE_BUTTON_LEFT || !module) {
+			OpaqueWidget::onButton(e);
+			return;
+		}
+		if (e.action == GLFW_RELEASE) {
+			pressed = -1;
+			e.consume(this);
+			return;
+		}
+		if (e.action != GLFW_PRESS)
+			return;
+		int k = keyAt(toMm(e.pos));
+		if (k < 0) {
+			OpaqueWidget::onButton(e);
+			return;
+		}
+		pressed = k;
+		orbseq::Pattern& p = module->seq.patterns[module->seq.pending];
+		if (k < orbseq::PATTERNS)
+			module->pressPatternKey(k);
+		else if (k == orbseq::PATTERNS)
+			p.shuffle = !p.shuffle;
+		else
+			p = orbseq::Pattern();
+		e.consume(this);
+	}
+
+	void onDragEnd(const DragEndEvent& e) override {
+		pressed = -1;
+		OpaqueWidget::onDragEnd(e);
 	}
 };
 
@@ -870,15 +1040,27 @@ struct OrbBassWidget : ModuleWidget {
 			Vec(box.size.x - 2 * RACK_GRID_WIDTH, RACK_GRID_HEIGHT - RACK_GRID_WIDTH)));
 
 		// the editor covers its own area only (row labels and grid), not the other controls
-		StepEditor* editor = createWidget<StepEditor>(mm2px(Vec(EDITOR_X, PAT_Y)));
+		StepEditor* editor = createWidget<StepEditor>(mm2px(Vec(EDITOR_X, LEN_Y)));
 		editor->module = module;
-		editor->box.size = mm2px(Vec(GRID_X + orbseq::STEPS * COL_W - EDITOR_X, FLAG_Y + FLAGS * FLAG_H - PAT_Y));
+		editor->box.size = mm2px(Vec(GRID_X + orbseq::STEPS * COL_W - EDITOR_X, FLAG_Y + FLAGS * FLAG_H - LEN_Y));
 		addChild(editor);
+
+		PatternKeypad* keypad = createWidget<PatternKeypad>(mm2px(Vec(PAD_LEFT, PAD_TOP)));
+		keypad->module = module;
+		keypad->box.size = mm2px(Vec(PAD_RIGHT - PAD_LEFT, PAD_BOTTOM - PAD_TOP));
+		addChild(keypad);
 
 		PanelLabels* labels = createWidget<PanelLabels>(Vec(0, 0));
 		labels->module = module;
 		labels->box.size = box.size;
 		labels->add(30.48f, 9.f, "ORB BASS", 14.f, true);
+
+		// the pattern keypad's lettering and CV
+		labels->add(PAD_CX, 9.f, "PATTERN", 7.f, true);
+		labels->add(PAD_CX, 66.f, "1 V / PAT", 5.5f);
+		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(PAD_CX, PATCV_Y)), module,
+			OrbBassModule::PATTERN_INPUT));
+		labels->add(PAD_CX, PATCV_Y - 6.8f, "CV", 7.f);
 
 		const int knobs[2][3] = {
 			{OrbBassModule::TUNE_PARAM, OrbBassModule::CUTOFF_PARAM, OrbBassModule::RESO_PARAM},
