@@ -275,3 +275,71 @@ Plan original:
   módulos?
 - ¿Modo "nativo" a la frecuencia de Rack (sin remuestreo, sin equivalencia exacta) como opción?
 - ¿Qué skins se dibujan primero?
+
+## 11. ORB FX
+
+Segundo módulo del plugin (nombre "ORB FX", slug `ORBFX`, 20 HP): la distorsión (`dist.rs`), el
+delay (`delay.rs`) y el compresor (`comp.rs`) de `orb-engine`, en serie, con el mismo método que
+la voz:
+
+- `src/Effects.cpp` / `Effects.hpp`: los tres efectos portados línea por línea (mismo orden de
+  operaciones, mismos redondeos a f32, los `as i64` de Rust con saturación), compilados con
+  `-fno-unsafe-math-optimizations -ffp-contract=off` (regla en el `Makefile`).
+- `src/EffectsTables.cpp`: la curva de nivel `T`, la fila `PAN[127]` y el waveshaper
+  `dist_shaper` como patrones de bits, generados desde Rust (`cargo test write_cpp_fx_tables --
+  --ignored` en `orb-bass-core`).
+- `src/orb_fx.h` / `orb_fx.cpp`: la API en C de la cadena; `orb-bass-core/src/fx.rs`, la misma API
+  sobre los objetos de `orb-engine` (`Distortion`, `Delay`, `Compressor`), que es la referencia.
+- `test/fx_test.cpp`: 1500 secuencias aleatorias (parámetros con todos los bytes, encendido y
+  apagado, send, tempos, incluidos los que desbordan o dividen por cero, posición del compresor,
+  resets y audio aleatorio: silencio, ruido, senos, impulsos, señales enormes y diminutas), unos
+  260 millones de muestras, comparando bit a bit las dos salidas y todos los bytes de parámetros
+  y medidores. Detecta una diferencia de un ulp.
+
+### 11.1 La cadena
+
+Es un canal del mezclador de ReBirth, en el orden del bloque del mezclador (`frame/mod.rs`,
+`sub_10013444`):
+
+1. Cada 16 bloques, el slot 16 de los inserts (la comprobación de sus medidores); el índice del
+   medidor avanza 23 (mod 64) por bloque.
+2. La entrada pasa por la distorsión (insert del canal) y, si el compresor está en el canal, por
+   el compresor (mono).
+3. La señal seca va a L y R sin cambios (el canal a nivel 127 y centrado, sin el suavizado de
+   ganancias del mezclador).
+4. `send += bus * sendGain`, con la fórmula del sonido 2.0: `f32(T[127] * T[send] + 1e-6)`.
+5. El delay lee el bus de envío, suma su línea a L y R y rellena el envío con 1e-6.
+6. Si el compresor está en el master (por defecto), procesa L y R enlazados.
+
+Diferencias con ReBirth, a propósito:
+
+- La línea del delay es global del proceso en ReBirth (`process.rs`); aquí cada módulo tiene la
+  suya (512 KB), que empieza a cero como la BSS de la DLL. Apagar el delay la rellena con 1e-6
+  una vez, como el original; "Initialize" del módulo hace el reset de ReBirth (slot 5).
+- El tempo de la canción sale de la entrada CLOCK: el período medio de los últimos 8 pulsos (se
+  reinicia si salta más de un 5 % o si pasan más de 3 s), con una histéresis de 0.05 BPM para que
+  un reloj con jitter no mueva la posición de lectura. Sin cable en CLOCK, la perilla TEMPO
+  (120 BPM por defecto). Pulsos por paso en el menú, como en ORB Bass, más "uno por pulso
+  de negra".
+
+### 11.2 El módulo
+
+- Entrada mono a 5 V por unidad, como la salida de ORB Bass. Se convierte a 44.1 kHz con el
+  `SampleRateConverter` de Rack en trozos de 16 muestras, se procesa por bloques de 64 y se
+  vuelve a convertir en estéreo. La salida espera a tener un bloque y un trozo antes de sonar, así
+  que no se vacía; latencia medida: 2.9 ms a 44.1 kHz, 4.4 ms a 48 y 96 kHz.
+- Salidas L/R × 5 V con el limitador suave de ORB Bass (`Limiter.hpp`, en el menú): el compresor
+  sube mucho una señal floja (con el umbral bajo su ganancia pasa de 10) y un feedback alto se
+  acumula. Con R
+  sin cable, L lleva la mezcla mono.
+- Controles por efecto, con botón ON iluminado y CV (±10 V = ±127; STEPS ±32): DIST AMOUNT y
+  SHAPE; DELAY STEPS (1..32), 1/16 o 1/8 de tresillo, FEEDBACK, PAN, SEND; COMP AMOUNT y
+  THRESHOLD. Valores por defecto de ReBirth (los tres encendidos), salvo SEND a 64 para que el
+  delay se oiga al conectar.
+- Medidores de LEDs en la capa de luz, con los bytes de medidor del propio motor: entrada de la
+  distorsión, envío del delay, ganancia y entrada del compresor. Un visor con los pasos y el
+  tempo. Menú: pulsos por paso, posición del compresor, limitador.
+- Comprobado aparte con un programa enlazado a `libRack` (no está en el repositorio, necesita
+  la DLL de Rack): a 44.1, 48 y 96 kHz, una senoide pasa sin cortes con todo apagado, el eco de un
+  impulso llega a los 3/16 exactos a 120 BPM y con un reloj de 150 BPM, y la salida queda dentro
+  de ±10 V.

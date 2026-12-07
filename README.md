@@ -1,12 +1,15 @@
-# ORB Bass
+# ORB
 
-An acid bass voice for [VCV Rack 2](https://vcvrack.com) with its own 16-step sequencer and a
-random pattern generator. The voice is a sample-exact C++ port of the 303-style voice of the
-OpenRB-338 engine (`orb-engine`, Rust).
+Modules for [VCV Rack 2](https://vcvrack.com) ported sample-exactly from the OpenRB-338 engine
+(`orb-engine`, Rust):
+
+- **ORB Bass**: an acid bass voice with its own 16-step sequencer and a random pattern
+  generator, a C++ port of the engine's 303-style voice.
+- **ORB FX**: the engine's distortion, delay and compressor in series.
 
 ![ORB Bass](docs/orb-bass.png)
 
-## The module (50 HP)
+## ORB Bass (50 HP)
 
 **Voice**
 
@@ -46,6 +49,31 @@ OpenRB-338 engine (`orb-engine`, Rust).
 - LOW/HIGH (range, C1..C4), ROOT and SCALE (chromatic, major, minor, minor pentatonic,
   phrygian).
 
+## ORB FX (20 HP)
+
+![ORB FX](docs/orb-fx.png)
+
+Mono in, stereo out. The three effects run in series as on one channel of the original mixer:
+the **distortion** is the channel's insert, the **delay** is fed by the channel's send and
+added to the output, and the **compressor** sits on the output after the delay (stereo,
+linked) or, from the context menu, on the channel before the delay (mono). The dry signal
+passes at unity. Each effect has an ON button; the effects run in 64-sample blocks at
+44.1 kHz, as in the original, with the sample rate converted on the way in and out (about
+3 to 5 ms of latency).
+
+- **DIST**: AMOUNT and SHAPE (0..127; shape 0 is a hard clip, the rest a family of
+  waveshapers). The IN meter shows its input.
+- **DELAY**: STEPS (1..32) of 1/16 or of 1/8 triplets (the switch), FEEDBACK, PAN and SEND (the
+  input's level into the delay). The delay follows the tempo measured on CLOCK (one pulse per
+  16th by default; 2, 3, 4, 6, 12 per step or one per beat in the context menu), or the TEMPO
+  knob while nothing is patched to CLOCK. The readout shows the steps and the tempo; the SND
+  meter, the send level. Turning the delay off clears its line, as in the original.
+- **COMP**: AMOUNT and THRESHOLD. The G meter shows its gain (the fourth segment is unity; it
+  fades in at start), the IN meter its input.
+- CV inputs for every knob but TEMPO (±10 V = ±127; ±32 for STEPS).
+- IN: 5 V is the effects' full scale. OUT L/R: with R unpatched, L carries the mono mix. The
+  outputs have the same soft limiter as ORB Bass (context menu).
+
 ## Building
 
 The plugin is plain C++ and builds with the Rack SDK like any other plugin:
@@ -59,8 +87,8 @@ make install    # the .vcvplugin into Rack's user plugin folder
 On Windows, `sh build.sh install` runs the build with MSYS2's tools (it passes `TMP`/`TEMP`,
 which MSYS2's runtime drops; without them g++ fails with "Error 3").
 
-`src/Tb303.cpp` must keep IEEE double arithmetic as written: the Makefile compiles it with
-`-fno-unsafe-math-optimizations -ffp-contract=off`, overriding Rack's
+`src/Tb303.cpp` and `src/Effects.cpp` must keep IEEE double arithmetic as written: the Makefile
+compiles them with `-fno-unsafe-math-optimizations -ffp-contract=off`, overriding Rack's
 `-funsafe-math-optimizations`.
 
 ## Tests
@@ -71,14 +99,19 @@ which MSYS2's runtime drops; without them g++ fails with "Error 3").
   (`src/Random.hpp`);
 - `test/voice_test.cpp`: the C++ voice against the Rust engine, bit for bit, over 2000 random
   scripts of notes, control changes, sound-model switches and resets (about 50 million samples).
-  It needs `orb-bass-core` (below), cargo and the `x86_64-pc-windows-gnu` target; `NO_RUST=1`
-  skips it.
+- `test/fx_test.cpp`: the C++ effects against the Rust engine, bit for bit (outputs, parameter
+  and meter bytes), over 1500 random scripts of parameter changes, on/off switches, send
+  levels, tempos, compressor positions, resets and random input (about 260 million samples).
+
+The last two need `orb-bass-core` (below), cargo and the `x86_64-pc-windows-gnu` target;
+`NO_RUST=1` skips them.
 
 ## orb-bass-core
 
-`orb-bass-core/` is a small Rust crate with the same C API (`src/orb_bass.h`) over `orb-engine`
-itself. It is not part of the plugin: it is the reference the voice test compares against, and
-it generates `src/Tb303Tables.cpp` (`cargo test write_cpp_tables -- --ignored`). It expects an
+`orb-bass-core/` is a small Rust crate with the same C APIs (`src/orb_bass.h`, `src/orb_fx.h`)
+over `orb-engine` itself. It is not part of the plugin: it is the reference the tests compare
+against, and it generates `src/Tb303Tables.cpp` and `src/EffectsTables.cpp`
+(`cargo test write_cpp_tables -- --ignored`, `cargo test write_cpp_fx_tables -- --ignored`). It expects an
 OpenRB-338 checkout at the path in `orb-bass-core/Cargo.toml`.
 
 ## License

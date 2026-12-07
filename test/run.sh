@@ -1,10 +1,11 @@
 #!/bin/sh
 # Builds and runs the plugin's tests with MSYS2's g++:
 # - seq_test: the sequencer and the Random generator;
-# - voice_test: the C++ voice against the Rust engine (needs cargo and the Rust target
-#   x86_64-pc-windows-gnu; skip it with NO_RUST=1).
-# The voice is compiled with the flags Rack's compile.mk uses plus the ones the Makefile adds
-# for Tb303.cpp, so the test checks the code as the plugin builds it.
+# - voice_test: the C++ voice against the Rust engine;
+# - fx_test: the C++ effects (distortion, delay, compressor) against the Rust engine.
+# The two need cargo and the Rust target x86_64-pc-windows-gnu; skip them with NO_RUST=1.
+# The voice and the effects are compiled with the flags Rack's compile.mk uses plus the ones the
+# Makefile adds for Tb303.cpp and Effects.cpp, so the tests check the code as the plugin builds it.
 set -e
 cd "$(dirname "$0")"
 MSYS=${MSYS_ROOT:-/c/msys64}
@@ -36,3 +37,18 @@ g++ -o "$out/voice_test.exe" "$out/voice_test.o" "$out/orb_bass.o" "$out/Tb303.o
 	../orb-bass-core/target/x86_64-pc-windows-gnu/release/liborb_bass_core.a \
 	-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp
 "$out/voice_test.exe"
+
+FXRENAME=""
+for f in new free set_param get_param set_send set_tempo set_comp_on_master reset process; do
+	FXRENAME="$FXRENAME -Dorb_fx_$f=cpp_orb_fx_$f"
+done
+g++ $RACK $STRICT -c ../src/Effects.cpp -o "$out/Effects.o"
+g++ $RACK -c ../src/EffectsTables.cpp -o "$out/EffectsTables.o"
+g++ $RACK $FXRENAME -c ../src/orb_fx.cpp -o "$out/orb_fx.o"
+g++ $RACK $FXRENAME -c fx_test.cpp -o "$out/fx_test.o"
+g++ $RACK -c rust_fx_ref.cpp -o "$out/rust_fx_ref.o"
+g++ -o "$out/fx_test.exe" "$out/fx_test.o" "$out/orb_fx.o" "$out/Effects.o" \
+	"$out/EffectsTables.o" "$out/rust_fx_ref.o" \
+	../orb-bass-core/target/x86_64-pc-windows-gnu/release/liborb_bass_core.a \
+	-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp
+"$out/fx_test.exe"

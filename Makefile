@@ -15,7 +15,9 @@ DISTRIBUTABLES += $(wildcard LICENSE*)
 
 include $(RACK_DIR)/plugin.mk
 
-# The 303 voice must compute in IEEE double as written to stay sample-exact with orb-engine:
+# The 303 voice (and the effects) must compute in IEEE double as written to stay sample-exact with orb-engine:
 # no fused multiply-add (clang contracts by default on ARM) and no reassociation (Rack's
 # compile.mk adds -funsafe-math-optimizations). test/voice_test.cpp fails without this.
 build/src/Tb303.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=off
+# The same for the effects (test/fx_test.cpp).
+build/src/Effects.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=off

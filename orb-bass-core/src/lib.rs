@@ -218,5 +218,7 @@ pub unsafe extern "C" fn orb_bass_render_block(b: *mut OrbBass, out: *mut f32) {
     b.render(out);
 }
 
+pub mod fx;
+
 #[cfg(test)]
 mod tests;

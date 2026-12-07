@@ -1,7 +1,7 @@
 {
   "slug": "ORB",
   "name": "ORB",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "license": "GPL-3.0-only",
   "brand": "ORB",
   "author": "deenbee",
@@ -21,6 +21,17 @@
         "Synth voice",
         "Sequencer",
         "Random"
+      ]
+    },
+    {
+      "slug": "ORBFX",
+      "name": "ORB FX",
+      "description": "Distortion, tempo-synced delay and compressor in series, sample-exact port of the OpenRB-338 engine's effects",
+      "tags": [
+        "Distortion",
+        "Delay",
+        "Compressor",
+        "Effect"
       ]
     }
   ],
