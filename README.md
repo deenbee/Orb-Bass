@@ -6,6 +6,8 @@ Modules for [VCV Rack 2](https://vcvrack.com) ported sample-exactly from the Ope
 - **ORB Bass**: an acid bass voice with its own 16-step sequencer and a random pattern
   generator, a C++ port of the engine's 303-style voice.
 - **ORB FX**: the engine's distortion, delay and compressor in series.
+- **ORB PCF**: the engine's pattern controlled filter, a filter whose envelope 55 step
+  patterns trigger in time with a clock.
 
 ![ORB Bass](docs/orb-bass.png)
 
@@ -25,6 +27,8 @@ wood; patches saved before keep the orange strips.
 (only the background, under the plates).
 
 ![The three panels](docs/themes.png)
+
+![The grain background](docs/grain.png)
 
 The knobs are OpenRB-338's own art (its `orb-ui-art` crate draws them in code, GPL-3.0),
 adapted for Rack's SVG renderer by `tools/make_art.py`, which also makes the light panels from
@@ -101,6 +105,27 @@ passes at unity. Each effect has an ON button; the effects run in 64-sample bloc
 - IN: 5 V is the effects' full scale. OUT L/R: with R unpatched, L carries the mono mix. The
   outputs have the same soft limiter as ORB Bass (context menu).
 
+## ORB PCF (16 HP)
+
+![ORB PCF](docs/orb-pcf.png)
+
+Mono in, mono out: ReBirth 2.0's PCF, a 2-pole low-pass or band-pass filter whose cutoff
+follows an envelope. One of 55 step patterns (the **WAVE**) triggers the envelope: each step
+has a level, and odd levels open the filter slowly instead of at once. The steps follow the song
+position, which comes from CLOCK (one pulse per 16th by default; 2, 3, 4, 6, 12 per step or one
+per beat in the context menu) and RESET (the next pulse plays the pattern's first step), or from
+the TEMPO knob while nothing is patched to CLOCK. A pattern has 1 to 32 steps of 1/8, 1/16 or
+1/32.
+
+- **WAVE** (1..55) and its CV (±10 V = ±54 waves); **LP/BP**, the filter; the **PCF** button
+  turns it off (the input passes unchanged).
+- **FREQ**, **RESO**, **AMOUNT** (how far a step opens the filter) and **DECAY** (0..127), each
+  with a CV (±10 V = ±127).
+- The display shows the wave, its length and resolution, its steps (hollow: a slow attack) with
+  the playing one lit, and the envelope under them.
+- IN: 5 V is the filter's full scale. OUT has the same soft limiter as the other modules. It runs
+  in 64-sample blocks at 44.1 kHz like ORB FX, with the same few ms of latency.
+
 ## Building
 
 The plugin is plain C++ and builds with the Rack SDK like any other plugin:
@@ -114,7 +139,7 @@ make install    # the .vcvplugin into Rack's user plugin folder
 On Windows, `sh build.sh install` runs the build with MSYS2's tools (it passes `TMP`/`TEMP`,
 which MSYS2's runtime drops; without them g++ fails with "Error 3").
 
-`src/Tb303.cpp` and `src/Effects.cpp` must keep IEEE double arithmetic as written: the Makefile
+`src/Tb303.cpp`, `src/Effects.cpp` and `src/Pcf.cpp` must keep IEEE double arithmetic as written: the Makefile
 compiles them with `-fno-unsafe-math-optimizations -ffp-contract=off`, overriding Rack's
 `-funsafe-math-optimizations`.
 
@@ -129,16 +154,19 @@ compiles them with `-fno-unsafe-math-optimizations -ffp-contract=off`, overridin
 - `test/fx_test.cpp`: the C++ effects against the Rust engine, bit for bit (outputs, parameter
   and meter bytes), over 1500 random scripts of parameter changes, on/off switches, send
   levels, tempos, compressor positions, resets and random input (about 260 million samples).
+- `test/pcf_test.cpp`: the C++ PCF against the Rust engine, bit for bit (output, parameter and
+  meter bytes, envelope), over 1500 random scripts of parameter changes, song positions (steady,
+  jumps, resets) and inputs (about 24 million samples).
 
-The last two need `orb-bass-core` (below), cargo and the `x86_64-pc-windows-gnu` target;
+The last three need `orb-bass-core` (below), cargo and the `x86_64-pc-windows-gnu` target;
 `NO_RUST=1` skips them.
 
 ## orb-bass-core
 
-`orb-bass-core/` is a small Rust crate with the same C APIs (`src/orb_bass.h`, `src/orb_fx.h`)
+`orb-bass-core/` is a small Rust crate with the same C APIs (`src/orb_bass.h`, `src/orb_fx.h`, `src/orb_pcf.h`)
 over `orb-engine` itself. It is not part of the plugin: it is the reference the tests compare
-against, and it generates `src/Tb303Tables.cpp` and `src/EffectsTables.cpp`
-(`cargo test write_cpp_tables -- --ignored`, `cargo test write_cpp_fx_tables -- --ignored`). It expects an
+against, and it generates `src/Tb303Tables.cpp`, `src/EffectsTables.cpp` and `src/PcfTables.cpp`
+(`cargo test write_cpp_tables -- --ignored`, `write_cpp_fx_tables`, `write_cpp_pcf_tables`). It expects an
 OpenRB-338 checkout at the path in `orb-bass-core/Cargo.toml`.
 
 ## License

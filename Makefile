@@ -24,3 +24,4 @@ include $(RACK_DIR)/plugin.mk
 build/src/Tb303.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=off
 # The same for the effects (test/fx_test.cpp).
 build/src/Effects.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=off
+build/src/Pcf.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=off

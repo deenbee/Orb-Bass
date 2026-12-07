@@ -7,3 +7,4 @@ extern Plugin* pluginInstance;
 
 extern Model* modelOrbBass;
 extern Model* modelOrbFx;
+extern Model* modelOrbPcf;

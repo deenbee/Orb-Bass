@@ -6,4 +6,5 @@ void init(Plugin* p) {
 	pluginInstance = p;
 	p->addModel(modelOrbBass);
 	p->addModel(modelOrbFx);
+	p->addModel(modelOrbPcf);
 }

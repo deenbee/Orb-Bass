@@ -1,0 +1,184 @@
+use super::*;
+use orb_engine::tables::data::{PCF_DATA, PCF_DECAY};
+
+fn run(p: *mut OrbPcf, input: &[f32], ticks_per_block: i32) -> Vec<f32> {
+    let mut out = Vec::new();
+    for (b, blk) in input.chunks(ORB_PCF_BLOCK).enumerate() {
+        let mut i = [0.0f32; ORB_PCF_BLOCK];
+        i[..blk.len()].copy_from_slice(blk);
+        unsafe { orb_pcf_process(p, i.as_mut_ptr(), b as i32 * ticks_per_block) };
+        out.extend(i);
+    }
+    out
+}
+
+/// Off, the PCF passes the input through bit for bit.
+#[test]
+fn off_is_transparent() {
+    let p = orb_pcf_new();
+    unsafe { orb_pcf_set_param(p, ORB_PCF_ENABLED, 0) };
+    let input: Vec<f32> = (0..64 * 30).map(|i| ((i as f32) * 0.21).sin() * 0.7).collect();
+    assert_eq!(run(p, &input, 10), input);
+    unsafe { orb_pcf_free(p) };
+}
+
+/// The wave is limited to the 55 patterns, so no block faults; every pattern has a length and
+/// a resolution the step division handles.
+#[test]
+fn every_wave_has_a_pattern() {
+    for w in 0..=255u8 {
+        let (mut l, mut r) = (0u16, 0u16);
+        orb_pcf_pattern(w, &mut l, &mut r);
+        assert!(l > 0 && l <= 32, "wave {w}: length {l}");
+        assert!([8, 16, 32].contains(&r), "wave {w}: resolution {r}");
+    }
+    let p = orb_pcf_new();
+    unsafe {
+        orb_pcf_set_param(p, ORB_PCF_WAVE, 200);
+        assert_eq!(orb_pcf_get_param(p, ORB_PCF_WAVE), ORB_PCF_WAVES - 1);
+        orb_pcf_set_param(p, ORB_PCF_FREQUENCY, 255);
+        assert_eq!(orb_pcf_get_param(p, ORB_PCF_FREQUENCY), 127);
+    }
+    let input = vec![0.5f32; 64 * 20];
+    let out = run(p, &input, 200);
+    assert!(out.iter().all(|x| x.is_finite()));
+    unsafe { orb_pcf_free(p) };
+}
+
+/// The envelope opens the filter on the pattern's steps: a noise burst comes out louder when
+/// the amount is high than when it is 0.
+#[test]
+fn the_amount_opens_the_filter() {
+    let mut s = 1u32;
+    let input: Vec<f32> = (0..64 * 200)
+        .map(|_| {
+            s = s.wrapping_mul(1664525).wrapping_add(1013904223);
+            (s >> 8) as f32 / (1 << 23) as f32 - 1.0
+        })
+        .collect();
+    let energy = |amount: u8| {
+        let p = orb_pcf_new();
+        unsafe {
+            orb_pcf_set_param(p, ORB_PCF_FREQUENCY, 10);
+            orb_pcf_set_param(p, ORB_PCF_AMOUNT, amount);
+        }
+        let out = run(p, &input, 4);
+        unsafe { orb_pcf_free(p) };
+        out.iter().map(|x| (*x as f64).powi(2)).sum::<f64>()
+    };
+    assert!(energy(127) > 2.0 * energy(0));
+}
+
+/// The hand-written header's constants are the crate's.
+#[test]
+fn header_matches() {
+    let h = include_str!("../../../src/orb_pcf.h");
+    let want: &[(&str, i64)] = &[
+        ("ORB_PCF_BLOCK", ORB_PCF_BLOCK as i64),
+        ("ORB_PCF_SAMPLE_RATE", ORB_PCF_SAMPLE_RATE as i64),
+        ("ORB_PCF_ENABLED", ORB_PCF_ENABLED as i64),
+        ("ORB_PCF_FREQUENCY", ORB_PCF_FREQUENCY as i64),
+        ("ORB_PCF_RESONANCE", ORB_PCF_RESONANCE as i64),
+        ("ORB_PCF_AMOUNT", ORB_PCF_AMOUNT as i64),
+        ("ORB_PCF_WAVE", ORB_PCF_WAVE as i64),
+        ("ORB_PCF_DECAY", ORB_PCF_DECAY as i64),
+        ("ORB_PCF_MODE", ORB_PCF_MODE as i64),
+        ("ORB_PCF_METER", ORB_PCF_METER as i64),
+        ("ORB_PCF_WAVES", ORB_PCF_WAVES as i64),
+        ("ORB_PCF_TICKS_PER_STEP", ORB_PCF_TICKS_PER_STEP as i64),
+    ];
+    for &(name, value) in want {
+        let found = h.lines().find_map(|l| {
+            let mut w = l.split_whitespace();
+            (w.next() == Some("#define") && w.next() == Some(name)).then(|| {
+                w.next()
+                    .unwrap()
+                    .trim_matches(['(', ')'])
+                    .trim_end_matches('u')
+                    .parse::<i64>()
+                    .unwrap()
+            })
+        });
+        assert_eq!(found, Some(value), "{name}");
+    }
+    for f in [
+        "orb_pcf_new",
+        "orb_pcf_free",
+        "orb_pcf_set_param",
+        "orb_pcf_get_param",
+        "orb_pcf_envelope",
+        "orb_pcf_process",
+        "orb_pcf_pattern",
+    ] {
+        assert!(h.contains(&format!("{f}(")), "{f}");
+    }
+}
+
+fn hex_rows(s: &mut String, vals: impl Iterator<Item = f32>, per_row: usize, indent: &str) {
+    use std::fmt::Write as _;
+    let v: Vec<f32> = vals.collect();
+    for row in v.chunks(per_row) {
+        s.push_str(indent);
+        for x in row {
+            write!(s, "0x{:08X}u, ", x.to_bits()).unwrap();
+        }
+        s.push('\n');
+    }
+}
+
+/// Writes src/PcfTables.cpp, what the PCF reads (tables/data.rs: the pattern data and the
+/// decays; tables/mod.rs: the low-pass and band-pass filters and the cutoff smoother), floats
+/// as f32 bit patterns, for the plugin's C++ PCF. Run: cargo test write_cpp_pcf_tables -- --ignored
+#[test]
+#[ignore]
+fn write_cpp_pcf_tables() {
+    use std::fmt::Write as _;
+    let t = tables();
+    let mut s = String::new();
+    s.push_str(
+        "// Generated by orb-bass-core (cargo test write_cpp_pcf_tables -- --ignored): orb-engine's\n\
+         // tables for the PCF (tables/data.rs: PCF_DATA, PCF_DECAY; tables/mod.rs: pcf_lowpass,\n\
+         // pcf_bandpass, pcf_smoother), floats as f32 bit patterns, so the C++ PCF reads exactly\n\
+         // the values the Rust engine computes. Do not edit.\n\
+         #include \"PcfTables.hpp\"\n\nnamespace orbpcf {\n\n",
+    );
+    s.push_str("const uint8_t DATA[DATA_LEN] = {\n");
+    for row in PCF_DATA.chunks(16) {
+        s.push('\t');
+        for b in row {
+            write!(s, "{b}, ").unwrap();
+        }
+        s.push('\n');
+    }
+    s.push_str("};\n\nconst uint32_t DECAY_BITS[16] = {\n");
+    hex_rows(&mut s, PCF_DECAY.iter().copied(), 8, "\t");
+    let k = &t.pcf_smoother;
+    write!(
+        s,
+        "}};\n\n// b2, a, g\nconst uint32_t SMOOTHER_BITS[3] = {{0x{:08X}u, 0x{:08X}u, 0x{:08X}u}};\n",
+        k.b2.to_bits(),
+        k.a.to_bits(),
+        k.g.to_bits()
+    )
+    .unwrap();
+    for (name, tab) in [("LOWPASS_BITS", &t.pcf_lowpass), ("BANDPASS_BITS", &t.pcf_bandpass)] {
+        write!(s, "\nconst uint32_t {name}[ROWS][STEPS][3] = {{\n").unwrap();
+        for row in tab.iter() {
+            s.push_str("\t{\n");
+            for c in row.iter() {
+                write!(
+                    s,
+                    "\t\t{{0x{:08X}u, 0x{:08X}u, 0x{:08X}u}},\n",
+                    c[0].to_bits(),
+                    c[1].to_bits(),
+                    c[2].to_bits()
+                )
+                .unwrap();
+            }
+            s.push_str("\t},\n");
+        }
+        s.push_str("};\n");
+    }
+    s.push_str("\n}  // namespace orbpcf\n");
+    std::fs::write("../src/PcfTables.cpp", s).unwrap();
+}

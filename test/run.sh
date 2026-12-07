@@ -52,3 +52,18 @@ g++ -o "$out/fx_test.exe" "$out/fx_test.o" "$out/orb_fx.o" "$out/Effects.o" \
 	../orb-bass-core/target/x86_64-pc-windows-gnu/release/liborb_bass_core.a \
 	-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp
 "$out/fx_test.exe"
+
+PCFRENAME=""
+for f in new free set_param get_param envelope process pattern; do
+	PCFRENAME="$PCFRENAME -Dorb_pcf_$f=cpp_orb_pcf_$f"
+done
+g++ $RACK $STRICT -c ../src/Pcf.cpp -o "$out/Pcf.o"
+g++ $RACK -c ../src/PcfTables.cpp -o "$out/PcfTables.o"
+g++ $RACK $PCFRENAME -c ../src/orb_pcf.cpp -o "$out/orb_pcf.o"
+g++ $RACK $PCFRENAME -c pcf_test.cpp -o "$out/pcf_test.o"
+g++ $RACK -c rust_pcf_ref.cpp -o "$out/rust_pcf_ref.o"
+g++ -o "$out/pcf_test.exe" "$out/pcf_test.o" "$out/orb_pcf.o" "$out/Pcf.o" \
+	"$out/PcfTables.o" "$out/rust_pcf_ref.o" \
+	../orb-bass-core/target/x86_64-pc-windows-gnu/release/liborb_bass_core.a \
+	-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp
+"$out/pcf_test.exe"

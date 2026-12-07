@@ -424,3 +424,24 @@ opacidades y curvas de los filtros: granos finos oscuros y claros, manchas grand
 suave sobre el metal claro. Se dibuja debajo del panel, que en ese modo usa una variante sin
 color de fondo (`res/<Módulo>-grain.svg`, `-light-grain.svg`, de `tools/make_art.py`): el grano
 reemplaza solo el fondo, no las placas.
+
+## 17. ORB PCF (2.6.0)
+
+Tercer módulo (nombre "PCF", slug `PCF`, 16 HP): el PCF de ReBirth 2.0 (`pcf.rs`), un filtro
+LP/BP de 2 polos cuyo corte sigue una envolvente que disparan 55 patrones de pasos.
+
+- Referencia Rust: `orb-bass-core/src/pcf.rs` (API C `src/orb_pcf.h`); el WAVE se limita a
+  0..54 (pasado los 55 patrones el original lee bytes de después y 17 dividen por cero) y los
+  demás controles a 0..127. Port C++: `src/Pcf.cpp` (mismas banderas estrictas que
+  `Effects.cpp`), tablas `src/PcfTables.cpp` (`cargo test write_cpp_pcf_tables -- --ignored`).
+  `test/pcf_test.cpp`: 1500 guiones, ~24 M muestras, bit a bit; una mutación de 1 ulp se detecta.
+- La posición de la canción (ticks, 48 por semicorchea) sale del CLOCK: cada pulso avanza
+  48/pulsos-por-paso ticks y entre pulsos se interpola con el período medido, sin llegar al
+  siguiente pulso; RESET vuelve al primer paso con el próximo pulso. Sin CLOCK, la perilla
+  TEMPO hace correr los ticks. Bloques de 64 a 44,1 kHz con el remuestreo de ORB FX.
+- Panel: visor con el número de wave, largo y resolución, los pasos (huecos: ataque lento) con
+  el que suena encendido y la envolvente; PCF (on), WAVE + CV, LP/BP; FREQ, RESO, AMOUNT, DECAY
+  con CV; IN, CLOCK, RESET, TEMPO, OUT. Temas, maderas y grano como los otros.
+- Prueba del módulo (fuera del repo, enlazada a libRack): a 44,1/48/96 kHz el paso sigue los
+  pulsos del reloj, RESET vuelve al paso 1, apagado deja pasar la entrada al mismo nivel, salida
+  finita y dentro de ±10 V.

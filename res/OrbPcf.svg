@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ORB PCF (16 HP). Lettering and the display are drawn by the module. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="81.28mm" height="128.5mm" viewBox="0 0 81.28 128.5">
+  <rect x="0" y="0" width="81.28" height="128.5" fill="#1d1e23"/>
+  <rect x="0" y="0" width="81.28" height="3" fill="#f28a2e"/>
+  <rect x="0" y="125.5" width="81.28" height="3" fill="#f28a2e"/>
+  <!-- the display -->
+  <rect x="2.5" y="12.5" width="76.28" height="26" rx="1.5" fill="#2a2c33"/>
+  <rect x="5" y="14.5" width="71.28" height="22" rx="1" fill="#141518"/>
+  <!-- on, wave, mode -->
+  <rect x="2.5" y="40" width="76.28" height="19.5" rx="1.5" fill="#2a2c33"/>
+  <!-- filter and envelope, their CVs -->
+  <rect x="2.5" y="61" width="76.28" height="37" rx="1.5" fill="#2a2c33"/>
+  <!-- input, clock, reset, tempo, output -->
+  <rect x="2.5" y="99.5" width="76.28" height="24.5" rx="1.5" fill="#3a2a1e"/>
+</svg>
