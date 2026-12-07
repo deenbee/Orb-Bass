@@ -652,4 +652,4 @@ struct OrbFxWidget : ModuleWidget {
 	}
 };
 
-Model* modelOrbFx = createModel<OrbFxModule, OrbFxWidget>("ORBFX");
+Model* modelOrbFx = createModel<OrbFxModule, OrbFxWidget>("FX");

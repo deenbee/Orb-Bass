@@ -5,17 +5,13 @@
   "license": "GPL-3.0-only",
   "brand": "ORB",
   "author": "deenbee",
-  "authorEmail": "",
-  "authorUrl": "",
   "pluginUrl": "https://github.com/deenbee/Orb-Bass",
   "manualUrl": "https://github.com/deenbee/Orb-Bass#readme",
   "sourceUrl": "https://github.com/deenbee/Orb-Bass",
-  "donateUrl": "",
-  "changelogUrl": "",
   "modules": [
     {
-      "slug": "ORBBass",
-      "name": "ORB Bass",
+      "slug": "Bass",
+      "name": "Bass",
       "description": "Acid bass voice with a 16-step sequencer and random patterns, sample-exact port of the OpenRB-338 engine",
       "tags": [
         "Synth voice",
@@ -24,8 +20,8 @@
       ]
     },
     {
-      "slug": "ORBFX",
-      "name": "ORB FX",
+      "slug": "FX",
+      "name": "FX",
       "description": "Distortion, tempo-synced delay and compressor in series, sample-exact port of the OpenRB-338 engine's effects",
       "tags": [
         "Distortion",

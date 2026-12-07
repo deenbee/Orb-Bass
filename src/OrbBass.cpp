@@ -1192,4 +1192,4 @@ struct OrbBassWidget : ModuleWidget {
 	}
 };
 
-Model* modelOrbBass = createModel<OrbBassModule, OrbBassWidget>("ORBBass");
+Model* modelOrbBass = createModel<OrbBassModule, OrbBassWidget>("Bass");

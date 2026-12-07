@@ -68,7 +68,7 @@ orb-bass/
   plugin/             plugin de VCV Rack 2 en C++ (slug `ORB`)
     plugin.json
     Makefile          llama a cargo y enlaza liborb_bass_core.a
-    src/OrbBass.cpp   el módulo (slug `ORBBass`)
+    src/OrbBass.cpp   el módulo (slug `Bass`)
     res/              paneles SVG (skins)
 ```
 
@@ -214,7 +214,7 @@ Plan original:
   modelo de ReBirth: ninguno aparece en el panel ni en los nombres.
   - Plugin: nombre "ORB", slug `ORB`. Es la familia y deja sitio para más módulos (distorsión,
     PCF, 808...). El slug no se cambia una vez publicado: los patches guardados lo usan.
-  - Módulo: nombre "ORB Bass", slug `ORBBass`.
+  - Módulo: nombre "Bass", slug `Bass` (Rack lo muestra como "ORB Bass", con la marca).
   - Carpeta y crate: `orb-bass/`, `orb-bass-core`; prefijo de la API en C: `orb_bass_`.
 
 ## 6. Compilación
@@ -278,7 +278,7 @@ Plan original:
 
 ## 11. ORB FX
 
-Segundo módulo del plugin (nombre "ORB FX", slug `ORBFX`, 20 HP): la distorsión (`dist.rs`), el
+Segundo módulo del plugin (nombre "FX", slug `FX`, 20 HP; Rack lo muestra como "ORB FX"): la distorsión (`dist.rs`), el
 delay (`delay.rs`) y el compresor (`comp.rs`) de `orb-engine`, en serie, con el mismo método que
 la voz:
 
@@ -387,3 +387,12 @@ debajo, y una entrada PATTERN CV. El panel pasa de 50 a 54 HP (todo lo de la der
 - La selección la hace `process()` (`updatePattern`), no la interfaz: la tecla solo deja
   `patternKey`. El patch guarda `pattern` = la tecla, como antes guardaba el pattern elegido.
 - El editor pierde la fila PAT: LEN arriba (23 mm) y el piano un poco más alto (4,4 mm por fila).
+
+## 14. Nombres para la VCV Library (2.3.0)
+
+Revisión de VCV (issue #1064): el slug y el nombre de un módulo no deben repetir el slug, el
+nombre ni la marca del plugin, porque Rack antepone la marca ("ORB ORB Bass"). Los módulos pasan
+a slug y nombre `Bass` y `FX`; Rack y la Library los muestran como "ORB Bass" y "ORB FX". Los
+slugs cambian antes de entrar en la Library: los patches hechos con las versiones de GitHub
+(2.0.0-2.2.0) ya no encuentran esos módulos. También se quitan del manifiesto los campos vacíos
+(authorEmail, authorUrl, donateUrl, changelogUrl).
