@@ -396,3 +396,13 @@ a slug y nombre `Bass` y `FX`; Rack y la Library los muestran como "ORB Bass" y 
 slugs cambian antes de entrar en la Library: los patches hechos con las versiones de GitHub
 (2.0.0-2.2.0) ya no encuentran esos módulos. También se quitan del manifiesto los campos vacíos
 (authorEmail, authorUrl, donateUrl, changelogUrl).
+
+## 15. Bancos y etiquetas (2.4.0)
+
+- 32 patterns en 4 bancos (A-D, 8 cada uno). El teclado tiene los bancos arriba y las teclas
+  1-8 en dos filas de cuatro; pulsar un banco conserva el número del pattern. El PATTERN CV
+  cuenta sobre los 32 (8 V = B1) y da la vuelta después de D8. El panel pasa a 58 HP.
+- Revisión de VCV (#1064, "labels misaligned"): todas las etiquetas de una fila van a la misma
+  altura y con el mismo tamaño (en ORB FX, las de los jacks a la altura de las de las
+  perillas). El nombre de cada efecto queda sobre su botón y las salidas se llaman OUT L /
+  OUT R. Ninguna etiqueta toca el borde de su placa, y NOTE OUT queda dentro de la suya.

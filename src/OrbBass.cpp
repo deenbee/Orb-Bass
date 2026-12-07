@@ -152,7 +152,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 	bool voiceGate = false;  // the GATE mode's gate as the voice has it
 	bool lastSeqMode = false;
 	// the pattern keys: the key last pressed and the PATTERN CV's offset in patterns (whole
-	// volts, with hysteresis); the selected pattern is their sum, modulo 8
+	// volts, with hysteresis); the selected pattern is their sum, modulo 32 (4 banks of 8)
 	int patternKey = 0;
 	int cvOffset = 0;
 
@@ -194,7 +194,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		configButton(RANDOM_PARAM, "Randomize the pattern being edited");
 		configInput(RANDOM_INPUT, "Randomize trigger (the pattern being edited)");
 		configInput(PATTERN_INPUT,
-			"Pattern CV (1 V per pattern, counted from the key last pressed: after key 1, 0 V = 1 ... 7 V = 8; wraps)");
+			"Pattern CV (1 V per pattern, counted from the key last pressed: after A1, 0 V = A1, 1 V = A2 ... 8 V = B1; wraps after D8)");
 		// orb-ui's Random defaults (tb303_editor.rs, RandomSettings)
 		configParam(RAND_NOTES_PARAM, 0.f, 100.f, 75.f, "Random: steps that play a note", "%");
 		configParam(RAND_ACCENT_PARAM, 0.f, 100.f, 25.f, "Random: notes with an accent", "%");
@@ -509,33 +509,34 @@ struct OrbBassModule : Module, orbtheme::Themed {
 
 // The panel layout in millimetres (54 HP), shared by the widgets, the labels and the editor.
 namespace layout {
-const float PANEL_W = 274.32f;  // 54 HP
+const float PANEL_W = 294.64f;  // 58 HP
 // the voice, left
 const float COL3[3] = {11.f, 30.48f, 49.96f};
 const float COL4[4] = {8.5f, 22.5f, 38.5f, 52.5f};
 const float KNOB_ROW1 = 27.f;
 const float KNOB_ROW2 = 46.f;
 const float SWITCH_ROW = 62.f;
-const float CV_ROW1 = 78.f;
-const float CV_ROW2 = 93.f;
+const float CV_ROW1 = 79.5f;
+const float CV_ROW2 = 94.5f;
 const float GATE_ROW = 112.f;
-// the pattern keypad, between the voice and the sequencer: keys 1-8 in two columns,
-// SHUF and CLR under them, the PATTERN CV under those
-const float PAD_CX = 71.f;
+// the pattern keypad, between the voice and the sequencer: banks A-D on top, keys 1-8 in two
+// rows of four, SHUF and CLR under them, the PATTERN CV under those
+const float PAD_CX = 81.16f;
 const float KEY = 7.4f;
-const float KEY_X[2] = {66.85f, 75.15f};
-const float KEY_Y[4] = {18.f, 27.f, 36.f, 45.f};
-const float FUNC_Y = 57.f;
-const float PAD_TOP = 13.2f, PAD_BOTTOM = 61.8f, PAD_LEFT = 62.9f, PAD_RIGHT = 79.1f;
+const float KEY_X[4] = {67.66f, 76.66f, 85.66f, 94.66f};
+const float BANK_Y = 20.f;
+const float KEY_Y[2] = {31.f, 41.f};
+const float FUNC_Y = 55.f;
+const float PAD_TOP = 13.2f, PAD_BOTTOM = 61.8f, PAD_LEFT = 62.9f, PAD_RIGHT = 99.42f;
 const float PATCV_Y = 80.5f;
 // the sequencer, right of the keypad
-const float SEQ_DX = 20.32f;  // the keypad's width: everything right of it moved by it
+const float SEQ_DX = 40.64f;  // the keypad's width: everything right of it moved by it
 const float TOP_ROW = 13.f;
 const float MODE_X = 71.f + SEQ_DX;
 const float CLOCK_X = 85.f + SEQ_DX;
 const float RESET_X = 98.f + SEQ_DX;
 const float SHUFFLE_X = 112.f + SEQ_DX;
-const float SEQ_OUT_X[3] = {165.f + SEQ_DX, 178.f + SEQ_DX, 191.f + SEQ_DX};
+const float SEQ_OUT_X[3] = {168.f + SEQ_DX, 181.f + SEQ_DX, 194.f + SEQ_DX};
 // the step editor's grid
 const float GRID_X = 77.f + SEQ_DX;
 const float COL_W = 7.6f;
@@ -548,7 +549,7 @@ const int FLAGS = 5;
 // the Random section, right
 const float RAND_CX = 228.6f + SEQ_DX;
 const float RAND_X[2] = {217.f + SEQ_DX, 240.f + SEQ_DX};
-const float RAND_TOP = 22.f;
+const float RAND_TOP = 23.f;
 const float RAND_ROWS[4] = {42.f, 62.f, 82.f, 102.f};
 }  // namespace layout
 
@@ -811,24 +812,30 @@ struct StepEditor : OpaqueWidget {
 	}
 };
 
-// The pattern keypad, after OpenRB-338's: keys 1-8 in two columns as on a calculator, SHUF and
-// CLR under them. The selected pattern's key is lit red; a red bar under a key marks the
+// The pattern keypad, after OpenRB-338's: banks A-D on top, keys 1-8 in two rows of four, SHUF
+// and CLR under them. Pressing a bank keeps the pattern's number. The selected pattern's key is lit red; a red bar under a key marks the
 // pattern still playing until the selected one takes over at the end of the bar. Drawn in
 // panel millimetres; the keys keep their own colors on every panel, in their dark wells.
 struct PatternKeypad : OpaqueWidget {
 	OrbBassModule* module = nullptr;
-	int pressed = -1;  // the key under the mouse button, for its pushed-in look (0-7, 8 SHUF, 9 CLR)
+	int pressed = -1;  // the key under the mouse button, for its pushed-in look (see keyPos)
+
+	// the keys: 0-7 the pattern numbers of the bank, 8-11 the banks A-D, 12 SHUF, 13 CLR
+	static const int BANK_KEY = orbseq::PER_BANK, SHUF_KEY = BANK_KEY + orbseq::BANKS, KEYS = SHUF_KEY + 2;
 
 	static Vec keyPos(int k) {
 		using namespace layout;
-		if (k < orbseq::PATTERNS)
-			return Vec(KEY_X[k % 2], KEY_Y[k / 2]);
-		return Vec(KEY_X[k - orbseq::PATTERNS], FUNC_Y);
+		if (k < BANK_KEY)
+			return Vec(KEY_X[k % 4], KEY_Y[k / 4]);
+		if (k < SHUF_KEY)
+			return Vec(KEY_X[k - BANK_KEY], BANK_Y);
+		// SHUF and CLR in the middle of the last row
+		return Vec(KEY_X[k - SHUF_KEY + 1], FUNC_Y);
 	}
 
 	static int keyAt(Vec mm) {
 		using namespace layout;
-		for (int k = 0; k < orbseq::PATTERNS + 2; k++) {
+		for (int k = 0; k < KEYS; k++) {
 			Vec c = keyPos(k);
 			if (std::fabs(mm.x - c.x) <= KEY / 2 && std::fabs(mm.y - c.y) <= KEY / 2)
 				return k;
@@ -923,26 +930,35 @@ struct PatternKeypad : OpaqueWidget {
 		int current = module ? module->seq.current : 0;
 		bool shuffle = module && module->seq.patterns[pending].shuffle;
 		char num[4];
-		for (int k = 0; k < orbseq::PATTERNS + 2; k++) {
+		for (int k = 0; k < KEYS; k++) {
 			Vec c = keyPos(k);
-			bool on = k < orbseq::PATTERNS ? k == pending : k == orbseq::PATTERNS && shuffle;
+			bool on = k < BANK_KEY ? k == pending % orbseq::PER_BANK
+				: k < SHUF_KEY ? k - BANK_KEY == pending / orbseq::PER_BANK
+				: k == SHUF_KEY && shuffle;
 			bool down = k == pressed;
 			if (on != lit)
 				continue;
 			if (lit)
 				glow(vg, c);
 			keycap(vg, c, on, down);
-			if (k < orbseq::PATTERNS) {
+			Vec t = c + Vec(0, down ? 0.25f : 0.f);
+			if (k < BANK_KEY) {
 				snprintf(num, sizeof(num), "%d", k + 1);
-				ink(vg, c + Vec(0, down ? 0.25f : 0.f), on, 11.f, num);
+				ink(vg, t, on, 11.f, num);
+			}
+			else if (k < SHUF_KEY) {
+				snprintf(num, sizeof(num), "%c", 'A' + k - BANK_KEY);
+				ink(vg, t, on, 10.f, num);
 			}
 			else {
-				ink(vg, c + Vec(0, down ? 0.25f : 0.f), on, 6.5f, k == orbseq::PATTERNS ? "SHUF" : "CLR");
+				ink(vg, t, on, 6.5f, k == SHUF_KEY ? "SHUF" : "CLR");
 			}
 		}
 		// the pattern still playing, when another is selected
+		// (on its number key in the same bank, else on its bank's key)
 		if (lit && current != pending) {
-			Vec c = keyPos(current);
+			bool sameBank = current / orbseq::PER_BANK == pending / orbseq::PER_BANK;
+			Vec c = keyPos(sameBank ? current % orbseq::PER_BANK : BANK_KEY + current / orbseq::PER_BANK);
 			float h = layout::KEY / 2;
 			StepEditor::led(vg, c.x - h + 1.2f, c.y + h - 1.6f, layout::KEY - 2.4f, 0.9f,
 				nvgRGB(0xff, 0x3b, 0x2d));
@@ -973,9 +989,12 @@ struct PatternKeypad : OpaqueWidget {
 		}
 		pressed = k;
 		orbseq::Pattern& p = module->seq.patterns[module->seq.pending];
-		if (k < orbseq::PATTERNS)
-			module->pressPatternKey(k);
-		else if (k == orbseq::PATTERNS)
+		int pending = module->seq.pending;
+		if (k < BANK_KEY)
+			module->pressPatternKey(pending / orbseq::PER_BANK * orbseq::PER_BANK + k);
+		else if (k < SHUF_KEY)
+			module->pressPatternKey((k - BANK_KEY) * orbseq::PER_BANK + pending % orbseq::PER_BANK);
+		else if (k == SHUF_KEY)
 			p.shuffle = !p.shuffle;
 		else
 			p = orbseq::Pattern();
@@ -1116,7 +1135,7 @@ struct OrbBassWidget : ModuleWidget {
 		// the sequencer's transport and outputs
 		addParam(createParamCentered<CKSS>(mm2px(Vec(MODE_X, TOP_ROW)), module,
 			OrbBassModule::MODE_PARAM));
-		labels->add(MODE_X, TOP_ROW - 6.5f, "SEQ", 7.f, true);
+		labels->add(MODE_X, TOP_ROW - 6.f, "SEQ", 7.f, true);
 		labels->add(MODE_X, TOP_ROW + 6.5f, "GATE", 7.f);
 		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(CLOCK_X, TOP_ROW)), module,
 			OrbBassModule::CLOCK_INPUT));
@@ -1137,7 +1156,7 @@ struct OrbBassWidget : ModuleWidget {
 			addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(SEQ_OUT_X[i], TOP_ROW)), module, seqOuts[i]));
 			labels->add(SEQ_OUT_X[i], TOP_ROW - 6.f, seqOutNames[i], 7.f, true);
 		}
-		labels->add(SEQ_OUT_X[0] - 12.f, TOP_ROW, "NOTE OUT", 6.5f, true);
+		labels->add(SEQ_OUT_X[0] - 11.f, TOP_ROW, "NOTE OUT", 7.f, true);
 
 		// the Random section
 		labels->add(RAND_CX, 9.f, "RANDOM", 11.f, true);

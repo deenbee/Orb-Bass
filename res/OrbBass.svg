@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- ORB Bass (54 HP). Lettering, the pattern keys and the step grid are drawn by the module. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="274.32mm" height="128.5mm" viewBox="0 0 274.32 128.5">
-  <rect x="0" y="0" width="274.32" height="128.5" fill="#1d1e23"/>
-  <rect x="0" y="0" width="274.32" height="3" fill="#f28a2e"/>
-  <rect x="0" y="125.5" width="274.32" height="3" fill="#f28a2e"/>
+<!-- ORB Bass (58 HP). Lettering, the pattern keys and the step grid are drawn by the module. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="294.64mm" height="128.5mm" viewBox="0 0 294.64 128.5">
+  <rect x="0" y="0" width="294.64" height="128.5" fill="#1d1e23"/>
+  <rect x="0" y="0" width="294.64" height="3" fill="#f28a2e"/>
+  <rect x="0" y="125.5" width="294.64" height="3" fill="#f28a2e"/>
   <!-- the voice: controls, CV and output, gate inputs -->
   <rect x="2.5" y="15" width="55.96" height="54.5" rx="1.5" fill="#2a2c33"/>
   <rect x="2.5" y="71" width="55.96" height="29" rx="1.5" fill="#2a2c33"/>
@@ -11,18 +11,18 @@
   <rect x="2.5" y="102" width="55.96" height="20.5" rx="1.5" fill="#2a2c33"/>
   <!-- the divider, the pattern keypad (its wells hold the keys) and its CV -->
   <rect x="60.6" y="5" width="0.6" height="118.5" fill="#3a3d46"/>
-  <rect x="62.4" y="12.5" width="17.2" height="56" rx="1.5" fill="#2a2c33"/>
-  <rect x="62.9" y="13.2" width="16.2" height="36.6" rx="1.4" fill="#0d0e0f"/>
-  <rect x="62.9" y="52.2" width="16.2" height="9.6" rx="1.4" fill="#0d0e0f"/>
-  <rect x="62.4" y="70" width="17.2" height="17" rx="1.5" fill="#3a2a1e"/>
+  <rect x="62.4" y="12.5" width="37.52" height="56" rx="1.5" fill="#2a2c33"/>
+  <rect x="62.9" y="14.5" width="36.52" height="32.2" rx="1.4" fill="#0d0e0f"/>
+  <rect x="62.9" y="49.4" width="36.52" height="11.2" rx="1.4" fill="#0d0e0f"/>
+  <rect x="62.4" y="70" width="37.52" height="17" rx="1.5" fill="#3a2a1e"/>
   <!-- the divider between keypad and sequencer -->
-  <rect x="80.92" y="5" width="0.6" height="118.5" fill="#3a3d46"/>
+  <rect x="101.24" y="5" width="0.6" height="118.5" fill="#3a3d46"/>
   <!-- the sequencer: transport, note outputs, step editor -->
-  <rect x="83.32" y="4.5" width="57" height="16.5" rx="1.5" fill="#2a2c33"/>
-  <rect x="170.32" y="4.5" width="50.7" height="16.5" rx="1.5" fill="#3a2a1e"/>
-  <rect x="83.32" y="21.8" width="137.7" height="94" rx="1.5" fill="#24262c"/>
+  <rect x="103.64" y="4.5" width="57" height="16.5" rx="1.5" fill="#2a2c33"/>
+  <rect x="187" y="4.5" width="54.34" height="16.5" rx="1.5" fill="#3a2a1e"/>
+  <rect x="103.64" y="21.8" width="137.7" height="94" rx="1.5" fill="#24262c"/>
   <!-- the divider and the Random section -->
-  <rect x="222.72" y="5" width="0.6" height="118.5" fill="#3a3d46"/>
-  <rect x="225.32" y="14.5" width="47" height="14.5" rx="1.5" fill="#3a2a1e"/>
-  <rect x="225.32" y="30.5" width="47" height="83" rx="1.5" fill="#2a2c33"/>
+  <rect x="243.04" y="5" width="0.6" height="118.5" fill="#3a3d46"/>
+  <rect x="245.64" y="12" width="47" height="17" rx="1.5" fill="#3a2a1e"/>
+  <rect x="245.64" y="30.5" width="47" height="83" rx="1.5" fill="#2a2c33"/>
 </svg>

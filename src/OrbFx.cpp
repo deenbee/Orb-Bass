@@ -569,69 +569,72 @@ struct OrbFxWidget : ModuleWidget {
 		labels->box.size = box.size;
 		labels->add(50.8f, 8.f, "ORB FX", 14.f, true);
 
+		// Every label of a row sits on one line, the knobs' (LABEL_DY above the row), so knobs,
+		// jacks and switches side by side read level; all control labels have one size.
+		const float LABEL_DY = 8.8f;
+		const float LABEL_SIZE = 7.f;
 		auto knob = [&](float x, float y, int param, const char* name) {
 			addParam(createParamCentered<orbtheme::Knob>(mm2px(Vec(x, y)), module, param));
-			labels->add(x, y - 8.8f, name);
+			labels->add(x, y - LABEL_DY, name, LABEL_SIZE);
 		};
-		auto jack = [&](float x, float y, int input, const char* name) {
+		auto jack = [&](float x, float y, int input, const char* name, float labelY) {
 			addInput(createInputCentered<PJ301MPort>(mm2px(Vec(x, y)), module, input));
-			labels->add(x, y - 6.f, name, 6.5f);
+			labels->add(x, labelY, name, LABEL_SIZE);
 		};
-		auto onSwitch = [&](float y, int param, int light) {
+		// an effect's on button, its name above it on the row's label line
+		auto onSwitch = [&](float y, int param, int light, const char* name) {
 			addParam(createLightParamCentered<VCVLightBezelLatch<OrangeLight>>(mm2px(Vec(COL[0], y)), module,
 				param, light));
-			labels->add(COL[0], y - 6.f, "ON", 6.5f);
+			labels->add(COL[0], y - LABEL_DY, name, 8.f, true);
 		};
 
 		// distortion
-		labels->add(COL[0], 17.f, "DIST", 8.f, true);
-		onSwitch(DIST_ROW + 2.f, M::DIST_ON_PARAM, M::DIST_ON_LIGHT);
+		onSwitch(DIST_ROW, M::DIST_ON_PARAM, M::DIST_ON_LIGHT, "DIST");
 		knob(COL[1], DIST_ROW, M::DIST_AMOUNT_PARAM, "AMOUNT");
 		knob(COL[2], DIST_ROW, M::DIST_SHAPE_PARAM, "SHAPE");
-		jack(COL[3], DIST_ROW, M::DIST_AMOUNT_INPUT, "AMT");
-		jack(COL[4], DIST_ROW, M::DIST_SHAPE_INPUT, "SHAPE");
+		jack(COL[3], DIST_ROW, M::DIST_AMOUNT_INPUT, "AMT", DIST_ROW - LABEL_DY);
+		jack(COL[4], DIST_ROW, M::DIST_SHAPE_INPUT, "SHAPE", DIST_ROW - LABEL_DY);
 		labels->add(COL[5], 38.3f, "IN", 5.5f);
 
 		// delay
-		labels->add(COL[0], 45.5f, "DELAY", 8.f, true);
-		onSwitch(DELAY_ROW1 + 2.f, M::DELAY_ON_PARAM, M::DELAY_ON_LIGHT);
+		onSwitch(DELAY_ROW1, M::DELAY_ON_PARAM, M::DELAY_ON_LIGHT, "DELAY");
 		knob(COL[1], DELAY_ROW1, M::DELAY_STEPS_PARAM, "STEPS");
 		addParam(createParamCentered<CKSS>(mm2px(Vec(COL[2], DELAY_ROW1)), module, M::DELAY_MODE_PARAM));
-		labels->add(COL[2], DELAY_ROW1 - 6.5f, "1/16", 6.5f);
-		labels->add(COL[2], DELAY_ROW1 + 6.5f, "1/8T", 6.5f);
+		labels->add(COL[2], DELAY_ROW1 - LABEL_DY, "1/16", LABEL_SIZE);
+		labels->add(COL[2], DELAY_ROW1 + LABEL_DY, "1/8T", LABEL_SIZE);
 		knob(COL[3], DELAY_ROW1, M::DELAY_FEEDBACK_PARAM, "FEEDBK");
 		knob(COL[4], DELAY_ROW1, M::DELAY_PAN_PARAM, "PAN");
 		knob(COL[5], DELAY_ROW1, M::DELAY_SEND_PARAM, "SEND");
-		jack(COL[1], DELAY_ROW2, M::DELAY_STEPS_INPUT, "STEPS");
-		jack(COL[3], DELAY_ROW2, M::DELAY_FEEDBACK_INPUT, "FB");
-		jack(COL[4], DELAY_ROW2, M::DELAY_PAN_INPUT, "PAN");
-		jack(COL[5], DELAY_ROW2, M::DELAY_SEND_INPUT, "SEND");
+		const float row2Label = DELAY_ROW2 - 6.f;
+		jack(COL[1], DELAY_ROW2, M::DELAY_STEPS_INPUT, "STEPS", row2Label);
+		jack(COL[3], DELAY_ROW2, M::DELAY_FEEDBACK_INPUT, "FB", row2Label);
+		jack(COL[4], DELAY_ROW2, M::DELAY_PAN_INPUT, "PAN", row2Label);
+		jack(COL[5], DELAY_ROW2, M::DELAY_SEND_INPUT, "SEND", row2Label);
 		labels->add(COL[0] + 4.f, 72.f, "S", 5.5f);
 		labels->add(COL[0] + 4.f, 75.f, "N", 5.5f);
 		labels->add(COL[0] + 4.f, 78.f, "D", 5.5f);
 
 		// compressor
-		labels->add(COL[0], 88.f, "COMP", 8.f, true);
-		onSwitch(COMP_ROW + 2.f, M::COMP_ON_PARAM, M::COMP_ON_LIGHT);
+		onSwitch(COMP_ROW, M::COMP_ON_PARAM, M::COMP_ON_LIGHT, "COMP");
 		knob(COL[1], COMP_ROW, M::COMP_AMOUNT_PARAM, "AMOUNT");
 		knob(COL[2], COMP_ROW, M::COMP_THRESHOLD_PARAM, "THRESH");
-		jack(COL[3], COMP_ROW, M::COMP_AMOUNT_INPUT, "AMT");
-		jack(COL[4], COMP_ROW, M::COMP_THRESHOLD_INPUT, "THR");
+		jack(COL[3], COMP_ROW, M::COMP_AMOUNT_INPUT, "AMT", COMP_ROW - LABEL_DY);
+		jack(COL[4], COMP_ROW, M::COMP_THRESHOLD_INPUT, "THR", COMP_ROW - LABEL_DY);
 		labels->add(87.f, 107.5f, "G", 5.5f);
 		labels->add(93.f, 107.5f, "IN", 5.5f);
 
 		// input, clock, tempo, outputs
-		jack(COL[0], IO_ROW, M::AUDIO_INPUT, "IN");
-		jack(COL[1], IO_ROW, M::CLOCK_INPUT, "CLOCK");
-		addChild(createLightCentered<SmallLight<YellowLight>>(mm2px(Vec(COL[1] + 5.f, IO_ROW - 4.5f)), module,
+		const float ioLabel = IO_ROW - 6.f;
+		jack(COL[0], IO_ROW, M::AUDIO_INPUT, "IN", ioLabel);
+		jack(COL[1], IO_ROW, M::CLOCK_INPUT, "CLOCK", ioLabel);
+		addChild(createLightCentered<SmallLight<YellowLight>>(mm2px(Vec(COL[1] + 5.5f, IO_ROW - 3.5f)), module,
 			M::CLOCK_LIGHT));
 		addParam(createParamCentered<orbtheme::SmallKnob>(mm2px(Vec(COL[2], IO_ROW)), module, M::TEMPO_PARAM));
-		labels->add(COL[2], IO_ROW - 6.f, "TEMPO", 6.5f);
+		labels->add(COL[2], ioLabel, "TEMPO", LABEL_SIZE);
 		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(COL[4], IO_ROW)), module, M::LEFT_OUTPUT));
-		labels->add(COL[4], IO_ROW - 6.f, "L", 6.5f, true);
+		labels->add(COL[4], ioLabel, "OUT L", LABEL_SIZE, true);
 		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(COL[5], IO_ROW)), module, M::RIGHT_OUTPUT));
-		labels->add(COL[5], IO_ROW - 6.f, "R", 6.5f, true);
-		labels->add(COL[3] - 1.f, IO_ROW, "OUT", 6.5f, true);
+		labels->add(COL[5], ioLabel, "OUT R", LABEL_SIZE, true);
 
 		addChild(labels);
 	}

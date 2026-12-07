@@ -18,7 +18,9 @@
 namespace orbseq {
 
 const int STEPS = 16;
-const int PATTERNS = 8;
+const int BANKS = 4;
+const int PER_BANK = 8;
+const int PATTERNS = BANKS * PER_BANK;  // banks A-D, 8 patterns each
 // The ticks of one step and ReBirth's shuffle divisor (seq.rs).
 const int TICKS_PER_STEP = 48;
 const int SHUFFLE_DIV = 6;
