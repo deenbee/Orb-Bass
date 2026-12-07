@@ -1,0 +1,8 @@
+target/
+sdk/
+build/
+dist/
+dep/
+plugin.dll
+plugin.so
+plugin.dylib

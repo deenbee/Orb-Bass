@@ -1,0 +1,4 @@
+# The same toolchain as OpenRB-338, so orb-engine builds as it does there.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]

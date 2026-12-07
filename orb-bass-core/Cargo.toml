@@ -1,0 +1,18 @@
+[package]
+name = "orb-bass-core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+description = "C API over orb-engine's 303 voice, for the ORB Bass VCV Rack module"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+orb-engine = { path = "../../openrb-338-main/source/OpenRB-338-2026.1113.1528/crates/orb-engine" }
+
+# Rack links the static library into its plugin: a panic must not unwind into C++.
+[profile.release]
+panic = "abort"
+codegen-units = 1
