@@ -9,6 +9,20 @@ Modules for [VCV Rack 2](https://vcvrack.com) ported sample-exactly from the Ope
 
 ![ORB Bass](docs/orb-bass.png)
 
+## Panels
+
+Each module has its own panel, chosen with a right click (**Panel** in the context menu):
+
+- **Light metal, 303 knobs** (the default, unless Rack's "Prefer dark panels" is on);
+- **Dark, 808 knobs** (red caps);
+- **Dark, 909 knobs** (dark caps with an orange pointer).
+
+![The three panels](docs/themes.png)
+
+The knobs are OpenRB-338's own art (its `orb-ui-art` crate draws them in code, GPL-3.0),
+adapted for Rack's SVG renderer by `tools/make_art.py`, which also makes the light panels from
+the dark ones. Run it after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx.svg`).
+
 ## ORB Bass (50 HP)
 
 **Voice**

@@ -343,3 +343,30 @@ Diferencias con ReBirth, a propósito:
   la DLL de Rack): a 44.1, 48 y 96 kHz, una senoide pasa sin cortes con todo apagado, el eco de un
   impulso llega a los 3/16 exactos a 120 BPM y con un reloj de 150 BPM, y la salida queda dentro
   de ±10 V.
+
+## 12. Paneles (2.2.0)
+
+Cada módulo elige su panel con clic derecho (menú "Panel"), guardado en el patch (`theme`):
+
+- **Light metal, 303 knobs**: gris metálico claro (degradado y un cepillado de líneas finas),
+  placas claras con bisel, letras oscuras y el naranja más oscuro. El editor de pasos y los
+  visores siguen oscuros, como pantallas, para que los LEDs brillen.
+- **Dark, 808 knobs**: el panel oscuro de antes con las perillas rojas del 808.
+- **Dark, 909 knobs**: el panel oscuro con las perillas del 909 (tapa oscura, puntero naranja).
+
+Un módulo nuevo empieza en claro, o en oscuro con 808 si Rack tiene "Prefer dark panels"; un
+patch guardado antes de los temas abre en oscuro con 808, lo más parecido a como se veía.
+
+Las perillas son el arte de OpenRB-338 (`crates/orb-ui-art/src/parts.rs`, `knob_body`): es
+arte propio del proyecto, dibujado en código y GPL-3.0 (`assets/ui/README.md`, "License and
+origin"), así que se puede usar citándolo; no es arte de ReBirth (sección 5).
+`tools/make_art.py` lo traduce para el renderizador de SVG de Rack (nanosvg), que no dibuja
+filtros, recortes ni trazos discontinuos: los reflejos difuminados de la 303 son cuñas
+apiladas cortadas al radio de la tapa, el moleteado son trazos radiales, y la 808 lleva marcas
+claras para leer la posición sobre el panel oscuro (la 909 también, más claras que en el
+original). Cada perilla es un cuerpo fijo (marcas, sombra, tapa) y un puntero que gira ±135°,
+centrados en un cuadrado del mismo tamaño en los tres estilos (15 mm las grandes, 11 mm las
+pequeñas), así que se cambian en su sitio. El mismo script hace los paneles claros a partir de
+los oscuros cambiando sus colores. `src/Theme.hpp` tiene el tema, las perillas y los colores
+de las letras; las capturas de los tres temas salen de `make EXTRA_FLAGS=-DORB_SCREENSHOT_THEME=n`
+con `Rack -t`.

@@ -10,6 +10,7 @@
 #include "Limiter.hpp"
 #include "Random.hpp"
 #include "Sequencer.hpp"
+#include "Theme.hpp"
 
 #include "orb_bass.h"
 
@@ -81,7 +82,7 @@ struct PitchQuantity : ParamQuantity {
 
 }  // namespace
 
-struct OrbBassModule : Module {
+struct OrbBassModule : Module, orbtheme::Themed {
 	enum ParamId {
 		TUNE_PARAM,
 		CUTOFF_PARAM,
@@ -406,6 +407,7 @@ struct OrbBassModule : Module {
 		json_object_set_new(root, "pulsesPerStep", json_integer(PULSES_PER_STEP[pulsesIndex]));
 		json_object_set_new(root, "minGate", json_boolean(minGate));
 		json_object_set_new(root, "limiter", json_boolean(limiter));
+		themeToJson(root);
 		json_t* pats = json_array();
 		for (int p = 0; p < orbseq::PATTERNS; p++) {
 			const orbseq::Pattern& pat = seq.patterns[p];
@@ -468,6 +470,7 @@ struct OrbBassModule : Module {
 		}
 		if (json_t* l = json_object_get(root, "limiter"))
 			limiter = json_is_true(l);
+		themeFromJson(root);
 		if (json_t* m = json_object_get(root, "minGate"))
 			minGate = json_is_true(m);
 	}
@@ -525,6 +528,7 @@ struct PanelLabels : TransparentWidget {
 		bool bright;
 	};
 	std::vector<Label> labels;
+	engine::Module* module = nullptr;
 
 	void add(float x, float y, const char* text, float size = 8.f, bool bright = false) {
 		labels.push_back({x, y, size, text, bright});
@@ -538,7 +542,8 @@ struct PanelLabels : TransparentWidget {
 		nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
 		for (const Label& l : labels) {
 			nvgFontSize(args.vg, l.size);
-			nvgFillColor(args.vg, l.bright ? ORANGE : TEXT);
+			int t = orbtheme::themeOf(module);
+			nvgFillColor(args.vg, l.bright ? orbtheme::accentColor(t) : orbtheme::textColor(t));
 			nvgText(args.vg, mm2px(l.x), mm2px(l.y), l.text, nullptr);
 		}
 	}
@@ -825,7 +830,7 @@ struct RandomReadout : TransparentWidget {
 		nvgFontFaceId(args.vg, font->handle);
 		nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
 		nvgFontSize(args.vg, 7.f);
-		nvgFillColor(args.vg, ORANGE);
+		nvgFillColor(args.vg, orbtheme::accentColor(orbtheme::themeOf(module)));
 		for (int i = 0; i < 8; i++) {
 			int id = OrbBassModule::RAND_NOTES_PARAM + i;
 			std::string v;
@@ -845,10 +850,18 @@ struct RandomReadout : TransparentWidget {
 };
 
 struct OrbBassWidget : ModuleWidget {
+	int shownTheme = -1;
+
+	void step() override {
+		orbtheme::updatePanel(this, "OrbBass", &shownTheme);
+		ModuleWidget::step();
+	}
+
 	OrbBassWidget(OrbBassModule* module) {
 		using namespace layout;
 		setModule(module);
 		setPanel(createPanel(asset::plugin(pluginInstance, "res/OrbBass.svg")));
+		orbtheme::updatePanel(this, "OrbBass", &shownTheme);
 
 		addChild(createWidget<ScrewSilver>(Vec(RACK_GRID_WIDTH, 0)));
 		addChild(createWidget<ScrewSilver>(Vec(box.size.x - 2 * RACK_GRID_WIDTH, 0)));
@@ -863,6 +876,7 @@ struct OrbBassWidget : ModuleWidget {
 		addChild(editor);
 
 		PanelLabels* labels = createWidget<PanelLabels>(Vec(0, 0));
+		labels->module = module;
 		labels->box.size = box.size;
 		labels->add(30.48f, 9.f, "ORB BASS", 14.f, true);
 
@@ -874,9 +888,9 @@ struct OrbBassWidget : ModuleWidget {
 		const float knobRows[2] = {KNOB_ROW1, KNOB_ROW2};
 		for (int r = 0; r < 2; r++) {
 			for (int c = 0; c < 3; c++) {
-				addParam(createParamCentered<RoundBlackKnob>(
+				addParam(createParamCentered<orbtheme::Knob>(
 					mm2px(Vec(COL3[c], knobRows[r])), module, knobs[r][c]));
-				labels->add(COL3[c], knobRows[r] - 8.f, knobNames[r][c]);
+				labels->add(COL3[c], knobRows[r] - 9.f, knobNames[r][c]);
 			}
 		}
 
@@ -930,7 +944,7 @@ struct OrbBassWidget : ModuleWidget {
 		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(RESET_X, TOP_ROW)), module,
 			OrbBassModule::RESET_INPUT));
 		labels->add(RESET_X, TOP_ROW - 6.f, "RESET", 7.f);
-		addParam(createParamCentered<RoundSmallBlackKnob>(mm2px(Vec(SHUFFLE_X, TOP_ROW)), module,
+		addParam(createParamCentered<orbtheme::SmallKnob>(mm2px(Vec(SHUFFLE_X, TOP_ROW)), module,
 			OrbBassModule::SHUFFLE_PARAM));
 		labels->add(SHUFFLE_X, TOP_ROW - 6.f, "SHUFFLE", 7.f);
 
@@ -957,7 +971,7 @@ struct OrbBassWidget : ModuleWidget {
 		for (int i = 0; i < 8; i++) {
 			float x = RAND_X[i % 2];
 			float y = RAND_ROWS[i / 2];
-			addParam(createParamCentered<RoundSmallBlackKnob>(mm2px(Vec(x, y)), module,
+			addParam(createParamCentered<orbtheme::SmallKnob>(mm2px(Vec(x, y)), module,
 				OrbBassModule::RAND_NOTES_PARAM + i));
 			labels->add(x, y - 7.f, randNames[i], 7.f);
 		}
@@ -974,6 +988,7 @@ struct OrbBassWidget : ModuleWidget {
 	void appendContextMenu(Menu* menu) override {
 		OrbBassModule* module = getModule<OrbBassModule>();
 		menu->addChild(new MenuSeparator);
+		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
 		menu->addChild(createIndexPtrSubmenuItem("Clock pulses per step",
 			{"1 (16ths)", "2", "3", "4 (16 PPQN)", "6 (24 PPQN)", "12 (48 PPQN)"}, &module->pulsesIndex));
 		menu->addChild(createBoolPtrMenuItem("Output soft limiter (untouched below 8 V, ceiling 10 V)", "",

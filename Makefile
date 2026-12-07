@@ -10,6 +10,9 @@ RACK_DIR ?= sdk/Rack-SDK
 
 SOURCES += $(wildcard src/*.cpp)
 
+# extra compiler flags from the command line, e.g. make EXTRA_FLAGS=-DORB_SCREENSHOT_THEME=1
+FLAGS += $(EXTRA_FLAGS)
+
 DISTRIBUTABLES += res
 DISTRIBUTABLES += $(wildcard LICENSE*)
 

@@ -9,6 +9,7 @@
 
 #include "plugin.hpp"
 #include "Limiter.hpp"
+#include "Theme.hpp"
 
 #include "orb_fx.h"
 
@@ -36,7 +37,6 @@ const int TEMPO_HYSTERESIS = 50;
 const float PULSES_PER_STEP[] = {1.f, 2.f, 3.f, 4.f, 6.f, 12.f, 0.25f};
 const int PULSES_PER_STEP_LEN = 7;
 
-const NVGcolor TEXT = nvgRGB(0xd8, 0xd8, 0xd8);
 const NVGcolor ORANGE = nvgRGB(0xf2, 0x8a, 0x2e);
 
 std::shared_ptr<window::Font> fxFont() {
@@ -61,7 +61,7 @@ float delayMs(int steps, int mode, uint32_t milliBpm) {
 
 }  // namespace
 
-struct OrbFxModule : Module {
+struct OrbFxModule : Module, orbtheme::Themed {
 	enum ParamId {
 		DIST_ON_PARAM,
 		DIST_AMOUNT_PARAM,
@@ -369,6 +369,7 @@ struct OrbFxModule : Module {
 		json_object_set_new(root, "pulsesPerStep", json_real(PULSES_PER_STEP[pulsesIndex]));
 		json_object_set_new(root, "compMaster", json_boolean(compMaster));
 		json_object_set_new(root, "limiter", json_boolean(limiter));
+		themeToJson(root);
 		return root;
 	}
 
@@ -383,6 +384,7 @@ struct OrbFxModule : Module {
 			compMaster = json_is_true(c);
 		if (json_t* l = json_object_get(root, "limiter"))
 			limiter = json_is_true(l);
+		themeFromJson(root);
 	}
 };
 
@@ -410,6 +412,7 @@ struct FxLabels : TransparentWidget {
 		bool bright;
 	};
 	std::vector<Label> labels;
+	engine::Module* module = nullptr;
 
 	void add(float x, float y, const char* text, float size = 7.f, bool bright = false) {
 		labels.push_back({x, y, size, text, bright});
@@ -423,7 +426,8 @@ struct FxLabels : TransparentWidget {
 		nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
 		for (const Label& l : labels) {
 			nvgFontSize(args.vg, l.size);
-			nvgFillColor(args.vg, l.bright ? ORANGE : TEXT);
+			int t = orbtheme::themeOf(module);
+			nvgFillColor(args.vg, l.bright ? orbtheme::accentColor(t) : orbtheme::textColor(t));
 			nvgText(args.vg, mm2px(l.x), mm2px(l.y), l.text, nullptr);
 		}
 	}
@@ -535,11 +539,19 @@ struct FxDisplay : TransparentWidget {
 }  // namespace
 
 struct OrbFxWidget : ModuleWidget {
+	int shownTheme = -1;
+
+	void step() override {
+		orbtheme::updatePanel(this, "OrbFx", &shownTheme);
+		ModuleWidget::step();
+	}
+
 	OrbFxWidget(OrbFxModule* module) {
 		using namespace layout;
 		typedef OrbFxModule M;
 		setModule(module);
 		setPanel(createPanel(asset::plugin(pluginInstance, "res/OrbFx.svg")));
+		orbtheme::updatePanel(this, "OrbFx", &shownTheme);
 
 		addChild(createWidget<ScrewSilver>(Vec(RACK_GRID_WIDTH, 0)));
 		addChild(createWidget<ScrewSilver>(Vec(box.size.x - 2 * RACK_GRID_WIDTH, 0)));
@@ -553,12 +565,13 @@ struct OrbFxWidget : ModuleWidget {
 		addChild(display);
 
 		FxLabels* labels = createWidget<FxLabels>(Vec(0, 0));
+		labels->module = module;
 		labels->box.size = box.size;
 		labels->add(50.8f, 8.f, "ORB FX", 14.f, true);
 
 		auto knob = [&](float x, float y, int param, const char* name) {
-			addParam(createParamCentered<RoundBlackKnob>(mm2px(Vec(x, y)), module, param));
-			labels->add(x, y - 7.8f, name);
+			addParam(createParamCentered<orbtheme::Knob>(mm2px(Vec(x, y)), module, param));
+			labels->add(x, y - 8.8f, name);
 		};
 		auto jack = [&](float x, float y, int input, const char* name) {
 			addInput(createInputCentered<PJ301MPort>(mm2px(Vec(x, y)), module, input));
@@ -612,7 +625,7 @@ struct OrbFxWidget : ModuleWidget {
 		jack(COL[1], IO_ROW, M::CLOCK_INPUT, "CLOCK");
 		addChild(createLightCentered<SmallLight<YellowLight>>(mm2px(Vec(COL[1] + 5.f, IO_ROW - 4.5f)), module,
 			M::CLOCK_LIGHT));
-		addParam(createParamCentered<RoundSmallBlackKnob>(mm2px(Vec(COL[2], IO_ROW)), module, M::TEMPO_PARAM));
+		addParam(createParamCentered<orbtheme::SmallKnob>(mm2px(Vec(COL[2], IO_ROW)), module, M::TEMPO_PARAM));
 		labels->add(COL[2], IO_ROW - 6.f, "TEMPO", 6.5f);
 		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(COL[4], IO_ROW)), module, M::LEFT_OUTPUT));
 		labels->add(COL[4], IO_ROW - 6.f, "L", 6.5f, true);
@@ -626,6 +639,7 @@ struct OrbFxWidget : ModuleWidget {
 	void appendContextMenu(Menu* menu) override {
 		OrbFxModule* module = getModule<OrbFxModule>();
 		menu->addChild(new MenuSeparator);
+		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
 		menu->addChild(createIndexPtrSubmenuItem("Clock pulses per step",
 			{"1 (16ths)", "2", "3", "4 (16 PPQN)", "6 (24 PPQN)", "12 (48 PPQN)", "1 per beat (quarter notes)"},
 			&module->pulsesIndex));
