@@ -23,10 +23,37 @@ const float HISTORY_SECONDS = 8.f;
 
 const char* NAMES[orbwalk::CHANNELS] = {"CUT", "RES", "ENV", "DEC", "ACC"};
 
-NVGcolor channelColor(int i) {
+// The display's styles (context menu): a color per walk, a green phosphor screen, or the bright
+// red of a CD player's readout, or the ice blue of a stereo's readout. The one-color styles tell the walks apart by brightness.
+enum DisplayStyle { DISPLAY_COLORS, DISPLAY_GREEN, DISPLAY_RED, DISPLAY_BLUE, DISPLAY_STYLES };
+
+std::vector<std::string> displayNames() {
+	return {"Default (a color per walk)", "Retro green phosphor", "Retro red (CD player)", "Retro blue (stereo readout)"};
+}
+
+NVGcolor channelColor(int style, int i) {
 	static const NVGcolor c[orbwalk::CHANNELS] = {nvgRGB(0xf2, 0x8a, 0x2e), nvgRGB(0xe0, 0x48, 0x3c),
 		nvgRGB(0x50, 0xd0, 0x70), nvgRGB(0x40, 0xa8, 0xe8), nvgRGB(0xf0, 0xd0, 0x30)};
+	static const float shade[orbwalk::CHANNELS] = {1.f, 0.85f, 0.72f, 0.6f, 0.5f};
+	if (style == DISPLAY_GREEN)
+		return nvgRGBf(0.22f * shade[i], 1.f * shade[i], 0.08f * shade[i]);
+	if (style == DISPLAY_RED)
+		return nvgRGBf(1.f * shade[i], 0.12f * shade[i], 0.1f * shade[i]);
+	if (style == DISPLAY_BLUE)
+		return nvgRGBf(0.25f * shade[i], 0.7f * shade[i], 1.f * shade[i]);
 	return c[i];
+}
+
+// the readout's text and the grid
+NVGcolor textColor(int style) {
+	return style == DISPLAY_GREEN ? nvgRGB(0x60, 0xff, 0x40)
+		: style == DISPLAY_RED ? nvgRGB(0xff, 0x40, 0x30)
+		: style == DISPLAY_BLUE ? nvgRGB(0x60, 0xc8, 0xff) : nvgRGB(0xd8, 0xd8, 0xd8);
+}
+NVGcolor gridColor(int style) {
+	return style == DISPLAY_GREEN ? nvgRGB(0x14, 0x48, 0x10)
+		: style == DISPLAY_RED ? nvgRGB(0x50, 0x10, 0x0c)
+		: style == DISPLAY_BLUE ? nvgRGB(0x0c, 0x2c, 0x50) : nvgRGB(0x45, 0x47, 0x50);
 }
 
 std::shared_ptr<window::Font> walkFont() {
@@ -58,6 +85,7 @@ struct OrbWalkModule : Module, orbtheme::Themed {
 	orbwalk::PatternPicker pattern;
 	dsp::SchmittTrigger trigger, patternTrigger;
 	float patternPhase = 0.f;
+	int displayStyle = DISPLAY_COLORS;
 
 	// for the display: the walks as sent out (-1..1, AMOUNT applied), a ring
 	float history[HISTORY][orbwalk::CHANNELS] = {};
@@ -148,6 +176,7 @@ struct OrbWalkModule : Module, orbtheme::Themed {
 	json_t* dataToJson() override {
 		json_t* root = json_object();
 		json_object_set_new(root, "pattern", json_integer(pattern.value));
+		json_object_set_new(root, "display", json_integer(displayStyle));
 		themeToJson(root);
 		return root;
 	}
@@ -155,6 +184,8 @@ struct OrbWalkModule : Module, orbtheme::Themed {
 	void dataFromJson(json_t* root) override {
 		if (json_t* p = json_object_get(root, "pattern"))
 			pattern.value = clamp((int) json_integer_value(p), 0, orbwalk::RANGE_MAX - 1);
+		if (json_t* d = json_object_get(root, "display"))
+			displayStyle = clamp((int) json_integer_value(d), 0, DISPLAY_STYLES - 1);
 		themeFromJson(root);
 	}
 };
@@ -192,6 +223,29 @@ struct WalkDisplay : TransparentWidget {
 		float x0 = SCREEN_X + 2.f, w = SCREEN_W - 4.f;
 		float top = SCREEN_Y + 6.f, bottom = SCREEN_Y + SCREEN_H - 2.f;
 		float mid = (top + bottom) / 2, amp = (bottom - top) / 2;
+		#ifdef ORB_SCREENSHOT_DISPLAY
+		int style = module ? module->displayStyle : ORB_SCREENSHOT_DISPLAY;
+#else
+		int style = module ? module->displayStyle : DISPLAY_COLORS;
+#endif
+		bool mono = style != DISPLAY_COLORS;
+
+		if (mono) {
+			// the tinted glass, with faint scan lines
+			nvgBeginPath(vg);
+			nvgRoundedRect(vg, mm2px(SCREEN_X), mm2px(SCREEN_Y), mm2px(SCREEN_W), mm2px(SCREEN_H), mm2px(1.f));
+			nvgFillColor(vg, style == DISPLAY_GREEN ? nvgRGB(0x03, 0x12, 0x05)
+				: style == DISPLAY_RED ? nvgRGB(0x14, 0x03, 0x03) : nvgRGB(0x02, 0x08, 0x16));
+			nvgFill(vg);
+			nvgBeginPath(vg);
+			for (float y = SCREEN_Y + 0.5f; y < SCREEN_Y + SCREEN_H; y += 0.6f) {
+				nvgMoveTo(vg, mm2px(SCREEN_X + 0.5f), mm2px(y));
+				nvgLineTo(vg, mm2px(SCREEN_X + SCREEN_W - 0.5f), mm2px(y));
+			}
+			nvgStrokeColor(vg, nvgRGBA(0, 0, 0, 0x50));
+			nvgStrokeWidth(vg, 0.6f);
+			nvgStroke(vg);
+		}
 
 		// the grid: the middle line and a tick every second
 		nvgBeginPath(vg);
@@ -202,7 +256,7 @@ struct WalkDisplay : TransparentWidget {
 			nvgMoveTo(vg, mm2px(x), mm2px(mid - 1.f));
 			nvgLineTo(vg, mm2px(x), mm2px(mid + 1.f));
 		}
-		nvgStrokeColor(vg, nvgRGB(0x45, 0x47, 0x50));
+		nvgStrokeColor(vg, gridColor(style));
 		nvgStrokeWidth(vg, 1.f);
 		nvgStroke(vg);
 
@@ -221,13 +275,22 @@ struct WalkDisplay : TransparentWidget {
 				else
 					nvgLineTo(vg, mm2px(x), mm2px(y));
 			}
-			nvgStrokeColor(vg, channelColor(c));
-			nvgStrokeWidth(vg, 1.1f);
+			NVGcolor col = channelColor(style, c);
 			nvgLineJoin(vg, NVG_ROUND);
+			if (mono) {
+				// the phosphor's glow around the trace
+				NVGcolor halo = col;
+				halo.a = 0.25f;
+				nvgStrokeColor(vg, halo);
+				nvgStrokeWidth(vg, 3.5f);
+				nvgStroke(vg);
+			}
+			nvgStrokeColor(vg, col);
+			nvgStrokeWidth(vg, 1.1f);
 			nvgStroke(vg);
 			nvgBeginPath(vg);
 			nvgCircle(vg, mm2px(x), mm2px(y), mm2px(0.7f));
-			nvgFillColor(vg, channelColor(c));
+			nvgFillColor(vg, col);
 			nvgFill(vg);
 		}
 
@@ -235,13 +298,13 @@ struct WalkDisplay : TransparentWidget {
 		nvgFontSize(vg, 8.f);
 		nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 		for (int c = 0; c < orbwalk::CHANNELS; c++) {
-			nvgFillColor(vg, channelColor(c));
+			nvgFillColor(vg, channelColor(style, c));
 			nvgText(vg, mm2px(x0 + 9.f * c), mm2px(SCREEN_Y + 3.f), NAMES[c], nullptr);
 		}
 		char s[16];
 		snprintf(s, sizeof s, "PAT +%d/%d", module ? module->pattern.value : 0, module ? module->patternRange() : 4);
 		nvgTextAlign(vg, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE);
-		nvgFillColor(vg, nvgRGB(0xd8, 0xd8, 0xd8));
+		nvgFillColor(vg, textColor(style));
 		nvgText(vg, mm2px(x0 + w), mm2px(SCREEN_Y + 3.f), s, nullptr);
 	}
 };
@@ -345,6 +408,7 @@ struct OrbWalkWidget : ModuleWidget {
 		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
 		menu->addChild(createIndexPtrSubmenuItem("Trim", orbtheme::trimNames(), &module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Background", orbtheme::backgroundNames(), &module->grain));
+		menu->addChild(createIndexPtrSubmenuItem("Display", displayNames(), &module->displayStyle));
 	}
 };
 

@@ -178,7 +178,9 @@ Stereo in, stereo out: OpenRB-F38's F38-BCSH bitcrusher.
 ![ORB Walk](docs/orb-walk.png)
 
 Random modulation made for ORB Bass: five smooth random walks, shown over the last 8 seconds,
-and a random pattern CV.
+and a random pattern CV. **Display** in the context menu colors the screen: a color per walk,
+retro green phosphor, the bright red of a CD player or the ice blue of a stereo readout (the
+walks in shades of it).
 
 - **CUT, RES, ENV, DEC, ACC**: one random output for each of the Bass's CV inputs, with its
   amount (at 100 % it swings ±5 V, which moves the Bass's control ±63 around its knob).
