@@ -1,7 +1,7 @@
 {
   "slug": "ORB",
   "name": "ORB",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "license": "GPL-3.0-only",
   "brand": "ORB",
   "author": "deenbee",
@@ -57,6 +57,16 @@
         "Distortion",
         "Effect",
         "Stereo"
+      ]
+    },
+    {
+      "slug": "Walk",
+      "name": "Walk",
+      "description": "Random modulation for ORB Bass: five smooth random walks for its CV inputs and a random pattern CV with an adjustable range",
+      "tags": [
+        "Random",
+        "Sample and hold",
+        "Low-frequency oscillator"
       ]
     }
   ],

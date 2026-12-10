@@ -103,6 +103,9 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		RAND_HIGH_PARAM,
 		RAND_ROOT_PARAM,
 		RAND_SCALE_PARAM,
+		PATTERN_SCALE_PARAM,
+		COPY_PARAM,
+		PASTE_PARAM,
 		PARAMS_LEN
 	};
 	enum InputId {
@@ -143,7 +146,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 	bool limiter = true;
 
 	dsp::SchmittTrigger gateTrigger, clockTrigger, resetTrigger, randomTrigger;
-	dsp::BooleanTrigger randomButton;
+	dsp::BooleanTrigger randomButton, copyButton, pasteButton;
 	dsp::PulseGenerator clockLight, randomLight;
 	orbrand::Rng rng;
 	int64_t now = 0;
@@ -194,7 +197,12 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		configButton(RANDOM_PARAM, "Randomize the pattern being edited");
 		configInput(RANDOM_INPUT, "Randomize trigger (the pattern being edited)");
 		configInput(PATTERN_INPUT,
-			"Pattern CV (1 V per pattern, counted from the key last pressed: after A1, 0 V = A1, 1 V = A2 ... 8 V = B1; wraps after D8)");
+			"Pattern CV (counted from the key last pressed: after A1, 0 V = A1, then one pattern per step of the WALK/DEFAULT switch; wraps after D8)");
+		// DEFAULT: 1 V per pattern (eleven up to 10 V); WALK: 0.25 V, all 32 within 8 V, as ORB Walk sends them
+		configSwitch(PATTERN_SCALE_PARAM, 0.f, 1.f, 0.f, "PATTERN CV scale",
+			{"Default (1 V per pattern)", "ORB Walk (0.25 V per pattern, all 32)"});
+		configButton(COPY_PARAM, "Copy the pattern being edited");
+		configButton(PASTE_PARAM, "Paste into the pattern being edited");
 		// orb-ui's Random defaults (tb303_editor.rs, RandomSettings)
 		configParam(RAND_NOTES_PARAM, 0.f, 100.f, 75.f, "Random: steps that play a note", "%");
 		configParam(RAND_ACCENT_PARAM, 0.f, 100.f, 25.f, "Random: notes with an accent", "%");
@@ -368,6 +376,13 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		bool trig = randomTrigger.process(inputs[RANDOM_INPUT].getVoltage(), 0.1f, GATE_HIGH);
 		if (button || trig)
 			randomize();
+		// the pattern clipboard, shared with the context menu and every ORB Bass
+		if (copyButton.process(params[COPY_PARAM].getValue() > 0.5f)) {
+			clipboard = seq.patterns[seq.pending];
+			clipboardFull = true;
+		}
+		if (pasteButton.process(params[PASTE_PARAM].getValue() > 0.5f) && clipboardFull)
+			seq.patterns[seq.pending] = clipboard;
 		bool seqMode = params[MODE_PARAM].getValue() > 0.5f;
 		if (seqMode != lastSeqMode) {
 			// whatever the old mode left open closes
@@ -410,11 +425,12 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		lights[RANDOM_LIGHT].setBrightness(randomLight.process(args.sampleTime) ? 1.f : 0.f);
 	}
 
-	// The PATTERN CV's offset: it moves a pattern once the voltage is 0.6 V past the last
-	// whole volt, so a CV near a boundary does not flicker between two patterns.
+	// The PATTERN CV's offset: it moves a pattern once the voltage is 0.6 of a pattern past the
+	// last whole one, so a CV near a boundary does not flicker between two patterns.
 	void updatePattern() {
 		if (inputs[PATTERN_INPUT].isConnected()) {
-			float v = clamp(inputs[PATTERN_INPUT].getVoltage(), -10.f, 10.f);
+			float v = clamp(inputs[PATTERN_INPUT].getVoltage(), -10.f, 10.f) 
+				/ (params[PATTERN_SCALE_PARAM].getValue() > 0.5f ? 0.25f : 1.f);
 			if (std::fabs(v - cvOffset) > 0.6f)
 				cvOffset = (int) std::round(v);
 		}
@@ -529,6 +545,8 @@ const float KEY_Y[2] = {20.f, 30.f};
 const float FUNC_Y = 55.f;
 const float PAD_TOP = 13.2f, PAD_BOTTOM = 61.8f, PAD_LEFT = 62.9f, PAD_RIGHT = 99.42f;
 const float PATCV_Y = 80.5f;
+const float PATCV_X = 72.f, PATSW_X = 89.f;  // the CV and its scale switch
+const float CLIP_Y = 103.f;  // COPY and PASTE under them
 // the sequencer, right of the keypad
 const float SEQ_DX = 40.64f;  // the keypad's width: everything right of it moved by it
 const float TOP_ROW = 13.f;
@@ -1077,10 +1095,19 @@ struct OrbBassWidget : ModuleWidget {
 
 		// the pattern keypad's lettering and CV
 		labels->add(PAD_CX, 9.f, "PATTERN", 7.f, true);
-		labels->add(PAD_CX, 66.f, "1 V / PAT", 5.5f);
-		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(PAD_CX, PATCV_Y)), module,
+		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(PATCV_X, PATCV_Y)), module,
 			OrbBassModule::PATTERN_INPUT));
-		labels->add(PAD_CX, PATCV_Y - 6.8f, "CV", 7.f);
+		labels->add(PATCV_X, PATCV_Y - 6.8f, "CV", 7.f);
+		// the CV's scale: ORB Walk's 0.25 V per pattern, or the default 1 V
+		addParam(createParamCentered<CKSS>(mm2px(Vec(PATSW_X, PATCV_Y)), module,
+			OrbBassModule::PATTERN_SCALE_PARAM));
+		labels->add(PATSW_X, PATCV_Y - 6.8f, "WALK", 6.5f);
+		labels->add(PATSW_X, PATCV_Y + 6.8f, "DEFAULT", 6.5f);
+		// copy and paste the pattern being edited
+		addParam(createParamCentered<VCVButton>(mm2px(Vec(PATCV_X, CLIP_Y)), module, OrbBassModule::COPY_PARAM));
+		labels->add(PATCV_X, CLIP_Y - 6.f, "COPY", 6.5f);
+		addParam(createParamCentered<VCVButton>(mm2px(Vec(PATSW_X, CLIP_Y)), module, OrbBassModule::PASTE_PARAM));
+		labels->add(PATSW_X, CLIP_Y - 6.f, "PASTE", 6.5f);
 
 		const int knobs[2][3] = {
 			{OrbBassModule::TUNE_PARAM, OrbBassModule::CUTOFF_PARAM, OrbBassModule::RESO_PARAM},

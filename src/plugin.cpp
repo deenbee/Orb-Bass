@@ -9,4 +9,5 @@ void init(Plugin* p) {
 	p->addModel(modelOrbPcf);
 	p->addModel(modelOrbVinyl);
 	p->addModel(modelOrbBcsh);
+	p->addModel(modelOrbWalk);
 }

@@ -11,6 +11,10 @@ Modules for [VCV Rack 2](https://vcvrack.com) ported sample-exactly from the Ope
 - **ORB Vinyl**: the vinyl simulator of OpenRB-F38's master rack.
 - **ORB BCSH**: the F38-BCSH bitcrusher of OpenRB-F38's master rack.
 
+And one module of its own:
+
+- **ORB Walk**: random modulation for ORB Bass.
+
 ![ORB Bass](docs/orb-bass.png)
 
 ## Panels
@@ -64,16 +68,18 @@ the dark ones. Run it after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx
   (keys 1-8 in two rows of four, banks A-D under them, after OpenRB-338's). The selected bank and
   key light red; a pattern change waits for the end of the playing pattern, marked meanwhile by
   a red bar on its key.
-- PATTERN CV: 1 V per pattern, counted from the key last pressed (after A1: 0 V = A1, 1 V = A2,
-  8 V = B1 ...; negative volts count down, and it wraps after D8). A voltage must pass 0.6 V beyond the last
-  whole volt to move, so a CV near a boundary does not flicker.
+- PATTERN CV: 1 V per pattern (switch on **DEFAULT**) or 0.25 V, all 32 within 8 V (on **WALK**, for
+  ORB Walk), counted from the key last pressed (after A1: 0 V = A1, 1 V = A2,
+  8 V = B1 ...; negative volts count down, and it wraps after D8). A voltage must pass 0.6 of a pattern beyond the last
+  whole one to move, so a CV near a boundary does not flicker.
 - Per pattern: length (LEN row) and shuffle (SHUF key). CLR clears the selected pattern. The SHUFFLE knob sets the amount: it delays
   the second 16th of each 8th.
 - Per step: a note C..C, UP/DOWN octave, GATE (off = rest), ACC, SLIDE. Click a note again to
   turn it into a rest. A rest with SLIDE (a "slide rest", gray) holds the previous note.
 - The lit steps glow in a dark room and follow Rack's light bloom.
 - NOTE OUT: GATE, V/OCT and ACC of the played notes, in both modes.
-- Context menu: copy, paste and clear the pattern.
+- COPY and PASTE (under the PATTERN CV, also in the context menu): copy the pattern being edited
+  and paste it into another, also on another ORB Bass. The context menu can also clear it.
 
 **Random**
 
@@ -167,6 +173,27 @@ Stereo in, stereo out: OpenRB-F38's F38-BCSH bitcrusher.
   crushed signal's peak.
 - Inputs, outputs, scale, limiter and latency as ORB Vinyl's (without the 192-sample delay).
 
+## ORB Walk (16 HP)
+
+![ORB Walk](docs/orb-walk.png)
+
+Random modulation made for ORB Bass: five smooth random walks, shown over the last 8 seconds,
+and a random pattern CV.
+
+- **CUT, RES, ENV, DEC, ACC**: one random output for each of the Bass's CV inputs, with its
+  amount (at 100 % it swings ±5 V, which moves the Bass's control ±63 around its knob).
+- **RATE** (0.02 to 20 Hz, exponential) and its CV (±10 V = the whole range).
+- **TRIG**, and a switch under each amount for what it does to that output: **J**, jump (a
+  trigger jumps the walk to a random place), **S**, sample and hold (a trigger takes the walk's
+  value and holds it) or **T**, track and hold (the output follows while TRIG is high and holds
+  while it is low). With nothing patched the outputs just walk.
+- **PATTERN**: patch it to the Bass's PATTERN CV. It gives a random pattern among **RANGE**
+  (1..32) patterns counted from the key last pressed on the Bass: after A1 and with RANGE 4,
+  patterns A1 to A4. It sends 0.25 V per pattern: put the switch next to the Bass's PATTERN CV
+  on **WALK**. A new one comes at each trigger on **NEXT**, or
+  on TRIG while NEXT is unpatched, or every four points of the walk with neither. The Bass
+  changes pattern at the end of the one playing.
+
 ## Building
 
 The plugin is plain C++ and builds with the Rack SDK like any other plugin:
@@ -190,6 +217,7 @@ compiles them with `-fno-unsafe-math-optimizations -ffp-contract=off`, overridin
 
 - `test/seq_test.cpp`: the sequencer (`src/Sequencer.hpp`) and the random generator
   (`src/Random.hpp`);
+- `test/walk_test.cpp`: ORB Walk's random generators (`src/Walk.hpp`);
 - `test/voice_test.cpp`: the C++ voice against the Rust engine, bit for bit, over 2000 random
   scripts of notes, control changes, sound-model switches and resets (about 50 million samples).
 - `test/fx_test.cpp`: the C++ effects against the Rust engine, bit for bit (outputs, parameter
@@ -204,7 +232,7 @@ compiles them with `-fno-unsafe-math-optimizations -ffp-contract=off`, overridin
   (about 35 million frames). The master rack uses the C library's `sin`, `exp`, `pow` and `tanh`;
   the two match bit for bit where they share it, as the test does.
 
-The last four need `orb-bass-core` (below), cargo and the `x86_64-pc-windows-gnu` target;
+The bit-for-bit ones need `orb-bass-core` (below), cargo and the `x86_64-pc-windows-gnu` target;
 `NO_RUST=1` skips them.
 
 ## orb-bass-core

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds and runs the plugin's tests with MSYS2's g++:
 # - seq_test: the sequencer and the Random generator;
+# - walk_test: ORB Walk's random generators;
 # - voice_test: the C++ voice against the Rust engine;
 # - fx_test: the C++ effects (distortion, delay, compressor) against the Rust engine;
 # - pcf_test, master_test: the C++ PCF, vinyl unit and bitcrusher against the Rust engine.
@@ -17,6 +18,8 @@ mkdir -p "$out"
 
 g++ -std=c++11 -O2 -Wall -Wextra -o "$out/seq_test.exe" seq_test.cpp
 "$out/seq_test.exe"
+g++ -std=c++11 -O2 -Wall -Wextra -o "$out/walk_test.exe" walk_test.cpp
+"$out/walk_test.exe"
 
 [ -n "$NO_RUST" ] && exit 0
 

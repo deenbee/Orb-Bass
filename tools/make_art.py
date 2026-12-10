@@ -310,6 +310,6 @@ def grain_panel(name):
 if __name__ == "__main__":
     knobs()
     woods()
-    for p in ("OrbBass", "OrbFx", "OrbPcf", "OrbVinyl", "OrbBcsh"):
+    for p in ("OrbBass", "OrbFx", "OrbPcf", "OrbVinyl", "OrbBcsh", "OrbWalk"):
         light_panel(p)
         grain_panel(p)
