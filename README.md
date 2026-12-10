@@ -23,7 +23,12 @@ Each module has its own panel, chosen with a right click (**Panel** in the conte
 
 - **Light metal, 303 knobs** (the default, unless Rack's "Prefer dark panels" is on);
 - **Dark, 808 knobs** (red caps);
-- **Dark, 909 knobs** (dark caps with an orange pointer).
+- **Dark, 909 knobs** (dark caps with an orange pointer);
+- **Dark, 303 knobs** (the light panel's aluminum knobs, with light ticks);
+- **Light metal, ReBirth knobs** and **Dark, ReBirth knobs** (ReBirth 2.0's silver knobs: a scale of
+  long and short ticks, a brushed top, a short bar for the pointer);
+- **Light metal, bar knobs** and **Dark, bar knobs** (a silver base with a raised bar across it; an
+  L notch at the bar's top end marks the value).
 
 **Trim** in the same menu sets the strips along the top and bottom edges and the warm plates
 (the outputs, the CV input, the random section, the rows of jacks): orange, or one of
@@ -72,11 +77,20 @@ the dark ones. Run it after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx
   ORB Walk), counted from the key last pressed (after A1: 0 V = A1, 1 V = A2,
   8 V = B1 ...; negative volts count down, and it wraps after D8). A voltage must pass 0.6 of a pattern beyond the last
   whole one to move, so a CV near a boundary does not flicker.
+- SHUF CV (by SHUFFLE): added to the knob, ±10 V = ±127.
+- LEN input (by SHUFFLE): while patched, the playing pattern's length, 0 V = 1 step to 10 V = 16
+  steps; it writes into the pattern as the LEN row does.
 - Per pattern: length (LEN row) and shuffle (SHUF key). CLR clears the selected pattern. The SHUFFLE knob sets the amount: it delays
   the second 16th of each 8th.
 - Per step: a note C..C, UP/DOWN octave, GATE (off = rest), ACC, SLIDE. Click a note again to
   turn it into a rest. A rest with SLIDE (a "slide rest", gray) holds the previous note.
-- The lit steps glow in a dark room and follow Rack's light bloom.
+- The lit steps glow in a dark room and follow Rack's light bloom. **Display (step editor)** in the
+  context menu colors the editor: its own colors, or ORB Walk's retro green, red or blue.
+- STEP inputs (16, under the grid's columns, odd steps in the upper row): while patched, each sets
+  its step in the playing pattern, on above 0 V and off at 0 V or below. The selector beside them
+  says what they set, click a row: **GATE** (the step plays or rests), **UP**, **DOWN** (an octave;
+  turning one on turns the other off, as in the editor), **ACC** or **SLIDE**. They write into the
+  pattern, so what they leave stays when unpatched.
 - NOTE OUT: GATE, V/OCT and ACC of the played notes, in both modes.
 - COPY and PASTE (under the PATTERN CV, also in the context menu): copy the pattern being edited
   and paste it into another, also on another ORB Bass. The context menu can also clear it.
@@ -88,6 +102,8 @@ the dark ones. Run it after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx
   slide, of silent steps that are slide rests.
 - LOW/HIGH (range, C1..C4), ROOT and SCALE (chromatic, major, minor, minor pentatonic,
   phrygian).
+- A CV beside each knob, added to it: ±10 V = ±100 % for the four shares, 1 V/octave for LOW,
+  HIGH and ROOT (the root wraps by octaves), 1 V per scale. The readouts show the result.
 
 ## ORB FX (20 HP)
 

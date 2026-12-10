@@ -123,6 +123,12 @@ STYLES["303"] = (
     (-1.6, -8.0, "#151617", 1.4),
 )
 
+# 303 on a dark panel: the same knob with light ticks, as the 808's and 909's
+_wall, _defs, _body, _ptr = STYLES["303"]
+STYLES["303d"] = (_wall, _defs,
+                  _body.replace(ticks(11.9, 14.5, 11, "#26282a", 1.25, 1.0), ticks(11.9, 14.5, 11, "#a9a9a2", 1.25, 0.9)),
+                  _ptr)
+
 # 808 red: a glossy red cap in a black collar ("knob_808_red"), with light ticks added (the
 # original's scale is printed on its panel) so the position reads on a dark panel
 r, t = 5.75, 4.7
@@ -155,6 +161,78 @@ STYLES["909"] = (
     (-1.9, -4.4, "#ff7a1c", 1.25),
 )
 
+
+def scale(r0, long_r, short_r, count, color, w, opacity):
+    """A scale of long and short ticks, alternating, over the knob's 270 degrees."""
+    d = ""
+    for i in range(count):
+        a = math.radians(-135.0 + 270.0 * i / (count - 1))
+        r1 = long_r if i % 2 == 0 else short_r
+        sn, c = math.sin(a), -math.cos(a)
+        d += f"M{n(r0 * sn)} {n(r0 * c)} L{n(r1 * sn)} {n(r1 * c)}"
+    return (f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{n(w)}" '
+            f'stroke-linecap="round" opacity="{n(opacity)}"/>')
+
+
+# ReBirth 2.0's silver knob, after its screenshots: a scale of long and short ticks, a light
+# bezel, a dark ring, a white skirt, a knurled ring and a brushed top whose sheen runs from upper
+# right to lower left; the pointer is a short bar at the edge. "rbd": light ticks, for dark panels.
+R_BEZEL, R_RING, R_SKIRT, R_TOP = 10.8, 9.9, 9.3, 6.6
+RB_DEFS = (LIN.format(id="gRbBezel", stops=stops((0, "#eceef0", None), (0.6, "#bfc2c6", None), (1, "#8f9398", None)))
+           + LIN.format(id="gRbSkirt", stops=stops((0, "#ffffff", None), (0.55, "#e6e8ea", None), (1, "#b3b7bc", None)))
+           + LIN.format(id="gRbTop", stops=stops((0, "#d5d8db", None), (0.5, "#f2f3f4", None), (1, "#c3c7cb", None))))
+
+
+def rb_body(tick, opacity):
+    return (scale(11.8, 14.8, 13.4, 21, tick, 0.6, opacity)
+            + shadow(1.2, 1.6, 2 * R_BEZEL + 1.0, 0.08, 2 * R_BEZEL, 0.2)
+            + circle(R_BEZEL, "url(#gRbBezel)")
+            + circle(R_RING, "#26272a")
+            + circle(R_SKIRT, "url(#gRbSkirt)")
+            + knurl(R_TOP + 0.85, 1.2, "#7c8086", 0.55, 0.22, 0.32)
+            + circle(R_TOP + 0.2, "none", 'stroke="#9a9ea3" stroke-width="0.25" opacity="0.7"')
+            + circle(R_TOP, "url(#gRbTop)")
+            + soft_wedges(R_TOP, [(45.0, 24.0), (225.0, 24.0)], "#ffffff", 1.0)
+            + soft_wedges(R_TOP, [(315.0, 30.0), (135.0, 30.0)], "#a9adb2", 0.5))
+
+
+RB_POINTER = '<rect x="-0.8" y="-9.5" width="1.6" height="4.3" rx="0.3" fill="#3c3f42" stroke="#f4f4f4" stroke-width="0.35"/>'
+# the wall: the knob fills the same share of its square as the others (10, as the 303's)
+STYLES["rb"] = (10.0, RB_DEFS, rb_body("#2a2b2d", 1.0), RB_POINTER)
+STYLES["rbd"] = (10.0, RB_DEFS, rb_body("#a9a9a2", 0.9), RB_POINTER)
+
+# The bar knob, after ReBirth's: a round silver base lit from the upper left, and a raised bar
+# across it that turns, a dark L notch at its top end marking the value. "bard": light ticks.
+R_BAR_BASE = 10.0
+BAR_W, BAR_L = 5.2, 9.3
+BAR_DEFS = (LIN.format(id="gBarBase", stops=stops((0, "#f4f5f6", None), (0.55, "#c9ccd0", None), (1, "#7e8287", None))))
+BAR_GRAD = ('<linearGradient id="gBar" x1="0" y1="0" x2="1" y2="0">'
+            + stops((0, "#8a8e93", None), (0.18, "#ffffff", None), (0.45, "#e4e6e8", None), (0.75, "#b4b8bc", None),
+                    (1, "#6d7176", None))
+            + '</linearGradient>')
+
+
+def bar_body(tick, opacity):
+    r = R_BAR_BASE
+    return (ticks(11.9, 14.5, 11, tick, 1.1, opacity)
+            + shadow(1.5, 1.9, 2 * r + 1.2, 0.09, 2 * r, 0.25)
+            + circle(r, "#3a3c3f")
+            + circle(r - 0.5, "url(#gBarBase)")
+            + soft_wedges(r - 0.5, [(315.0, 40.0)], "#ffffff", 0.8)
+            + soft_wedges(r - 0.5, [(135.0, 40.0)], "#5e6267", 0.5))
+
+
+# the bar (it turns, so it carries its own gradient): its shadow on the base, the bar, an inner
+# highlight and the notch
+BAR_POINTER = (
+    f"<defs>{BAR_GRAD}</defs>"
+    f'<rect x="{n(-BAR_W / 2 + 0.7)}" y="{n(-BAR_L + 0.8)}" width="{n(BAR_W)}" height="{n(2 * BAR_L)}" rx="2.2" fill="#000" opacity="0.28"/>'
+    f'<rect x="{n(-BAR_W / 2)}" y="{n(-BAR_L)}" width="{n(BAR_W)}" height="{n(2 * BAR_L)}" rx="2.2" fill="url(#gBar)" stroke="#4a4d51" stroke-width="0.35"/>'
+    f'<rect x="{n(-BAR_W / 2 + 0.6)}" y="{n(-BAR_L + 1)}" width="{n(BAR_W - 1.2)}" height="{n(2 * BAR_L - 2)}" rx="1.6" fill="none" stroke="#fff" stroke-width="0.3" opacity="0.6"/>'
+    f'<path d="M-0.6 {n(-BAR_L + 0.9)} L-0.6 {n(-BAR_L + 4.2)} M-0.6 {n(-BAR_L + 0.9)} L1.2 {n(-BAR_L + 0.9)}" stroke="#2a2b2d" stroke-width="0.7" fill="none" stroke-linecap="square"/>')
+STYLES["bar"] = (R_BAR_BASE, BAR_DEFS, bar_body("#26282a", 1.0), BAR_POINTER)
+STYLES["bard"] = (R_BAR_BASE, BAR_DEFS, bar_body("#a9a9a2", 0.9), BAR_POINTER)
+
 HEADER = "<!-- Generated by tools/make_art.py from OpenRB-338's knob art (orb-ui-art). Do not edit. -->\n"
 
 
@@ -172,10 +250,14 @@ def write(path, text):
 
 def knobs():
     os.makedirs(os.path.join(RES, "knobs"), exist_ok=True)
-    for name, (wall, defs, body, (y0, y1, color, w)) in STYLES.items():
+    for name, (wall, defs, body, pointer) in STYLES.items():
         # the square in the knob's units: the wall fills WALL_SHARE of it
         view = 2 * wall / WALL_SHARE
-        ptr = f'<line x1="0" y1="{n(y0)}" x2="0" y2="{n(y1)}" stroke="{color}" stroke-width="{n(w)}"/>'
+        if isinstance(pointer, str):
+            ptr = pointer
+        else:
+            y0, y1, color, w = pointer
+            ptr = f'<line x1="0" y1="{n(y0)}" x2="0" y2="{n(y1)}" stroke="{color}" stroke-width="{n(w)}"/>'
         for cls, size in SIZES.items():
             write(os.path.join(RES, "knobs", f"{name}_body_{cls}.svg"),
                   svg(size, view, f"<defs>{defs}</defs>{body}"))
@@ -245,7 +327,7 @@ def wood_strip(colors, grain, seed, w=WOOD_W, h=WOOD_H, plate=False):
 
 
 # the plates' wood (the warm plates take it with a wood trim), large enough for any of them
-PLATE_W, PLATE_H = 120.0, 30.0
+PLATE_W, PLATE_H = 200.0, 30.0
 
 
 def woods():

@@ -3,6 +3,7 @@
 // a random pattern CV for its PATTERN input. The generators are in src/Walk.hpp.
 
 #include "plugin.hpp"
+#include "DisplayStyle.hpp"
 #include "Theme.hpp"
 #include "Walk.hpp"
 
@@ -23,25 +24,20 @@ const float HISTORY_SECONDS = 8.f;
 
 const char* NAMES[orbwalk::CHANNELS] = {"CUT", "RES", "ENV", "DEC", "ACC"};
 
-// The display's styles (context menu): a color per walk, a green phosphor screen, or the bright
-// red of a CD player's readout, or the ice blue of a stereo's readout. The one-color styles tell the walks apart by brightness.
-enum DisplayStyle { DISPLAY_COLORS, DISPLAY_GREEN, DISPLAY_RED, DISPLAY_BLUE, DISPLAY_STYLES };
+// The display's styles (context menu, src/DisplayStyle.hpp): a color per walk, or one color in
+// shades, which tell the walks apart by brightness.
+const int DISPLAY_COLORS = orbdisplay::COLORS, DISPLAY_GREEN = orbdisplay::GREEN, DISPLAY_RED = orbdisplay::RED,
+	DISPLAY_BLUE = orbdisplay::BLUE, DISPLAY_STYLES = orbdisplay::STYLES;
 
 std::vector<std::string> displayNames() {
-	return {"Default (a color per walk)", "Retro green phosphor", "Retro red (CD player)", "Retro blue (stereo readout)"};
+	return orbdisplay::names("Default (a color per walk)");
 }
 
 NVGcolor channelColor(int style, int i) {
 	static const NVGcolor c[orbwalk::CHANNELS] = {nvgRGB(0xf2, 0x8a, 0x2e), nvgRGB(0xe0, 0x48, 0x3c),
 		nvgRGB(0x50, 0xd0, 0x70), nvgRGB(0x40, 0xa8, 0xe8), nvgRGB(0xf0, 0xd0, 0x30)};
 	static const float shade[orbwalk::CHANNELS] = {1.f, 0.85f, 0.72f, 0.6f, 0.5f};
-	if (style == DISPLAY_GREEN)
-		return nvgRGBf(0.22f * shade[i], 1.f * shade[i], 0.08f * shade[i]);
-	if (style == DISPLAY_RED)
-		return nvgRGBf(1.f * shade[i], 0.12f * shade[i], 0.1f * shade[i]);
-	if (style == DISPLAY_BLUE)
-		return nvgRGBf(0.25f * shade[i], 0.7f * shade[i], 1.f * shade[i]);
-	return c[i];
+	return orbdisplay::mono(style) ? orbdisplay::hue(style, shade[i]) : c[i];
 }
 
 // the readout's text and the grid
@@ -234,8 +230,7 @@ struct WalkDisplay : TransparentWidget {
 			// the tinted glass, with faint scan lines
 			nvgBeginPath(vg);
 			nvgRoundedRect(vg, mm2px(SCREEN_X), mm2px(SCREEN_Y), mm2px(SCREEN_W), mm2px(SCREEN_H), mm2px(1.f));
-			nvgFillColor(vg, style == DISPLAY_GREEN ? nvgRGB(0x03, 0x12, 0x05)
-				: style == DISPLAY_RED ? nvgRGB(0x14, 0x03, 0x03) : nvgRGB(0x02, 0x08, 0x16));
+			nvgFillColor(vg, orbdisplay::glass(style));
 			nvgFill(vg);
 			nvgBeginPath(vg);
 			for (float y = SCREEN_Y + 0.5f; y < SCREEN_Y + SCREEN_H; y += 0.6f) {

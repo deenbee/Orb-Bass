@@ -7,10 +7,12 @@
 
 namespace orbtheme {
 
-enum Theme { LIGHT_303, DARK_808, DARK_909, THEMES_LEN };
+// (new themes go last: patches save the index)
+enum Theme { LIGHT_303, DARK_808, DARK_909, DARK_303, LIGHT_RB, DARK_RB, LIGHT_BAR, DARK_BAR, THEMES_LEN };
 
 inline std::vector<std::string> themeNames() {
-	return {"Light metal, 303 knobs", "Dark, 808 knobs", "Dark, 909 knobs"};
+	return {"Light metal, 303 knobs", "Dark, 808 knobs", "Dark, 909 knobs", "Dark, 303 knobs",
+		"Light metal, ReBirth knobs", "Dark, ReBirth knobs", "Light metal, bar knobs", "Dark, bar knobs"};
 }
 
 // The trims along the panel's top and bottom edges: the orange bars, or one of OpenRB-338's
@@ -22,7 +24,7 @@ inline std::vector<std::string> trimNames() {
 }
 
 inline bool isDark(int t) {
-	return t != LIGHT_303;
+	return t != LIGHT_303 && t != LIGHT_RB && t != LIGHT_BAR;
 }
 
 // A new module follows Rack's "prefer dark panels" setting.
@@ -352,7 +354,8 @@ struct OrbKnob : app::SvgKnob {
 	}
 
 	void load(int t) {
-		static const char* STYLE[THEMES_LEN] = {"303", "808", "909"};
+		// the dark panels' 303, ReBirth and bar knobs have light ticks (303d, rbd, bard)
+		static const char* STYLE[THEMES_LEN] = {"303", "808", "909", "303d", "rb", "rbd", "bar", "bard"};
 		std::string base = std::string("res/knobs/") + STYLE[t];
 		std::string cls = SMALL ? "_S.svg" : "_L.svg";
 		setSvg(Svg::load(asset::plugin(pluginInstance, base + "_pointer" + cls)));

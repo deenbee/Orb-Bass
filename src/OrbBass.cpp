@@ -10,6 +10,7 @@
 #include "Limiter.hpp"
 #include "Random.hpp"
 #include "Sequencer.hpp"
+#include "DisplayStyle.hpp"
 #include "Theme.hpp"
 
 #include "orb_bass.h"
@@ -106,6 +107,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		PATTERN_SCALE_PARAM,
 		COPY_PARAM,
 		PASTE_PARAM,
+		STEP_TARGET_PARAM,
 		PARAMS_LEN
 	};
 	enum InputId {
@@ -122,6 +124,10 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		RESET_INPUT,
 		RANDOM_INPUT,
 		PATTERN_INPUT,
+		ENUMS(STEP_INPUT, 16),
+		LEN_INPUT,
+		ENUMS(RAND_CV_INPUT, 8),  // NOTES, ACCENT, SLIDE, S.REST, LOW, HIGH, ROOT, SCALE
+		SHUFFLE_INPUT,
 		INPUTS_LEN
 	};
 	enum OutputId { OUT_OUTPUT, SEQ_GATE_OUTPUT, SEQ_VOCT_OUTPUT, SEQ_ACC_OUTPUT, OUTPUTS_LEN };
@@ -158,6 +164,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 	// volts, with hysteresis); the selected pattern is their sum, modulo 32 (4 banks of 8)
 	int patternKey = 0;
 	int cvOffset = 0;
+	int displayStyle = orbdisplay::COLORS;  // the step editor's colors (src/DisplayStyle.hpp)
 
 	// what the last note-on played, for the lights and the SEQ outputs
 	int lastSemitone = ORB_BASS_SEMITONE_C4;
@@ -203,6 +210,11 @@ struct OrbBassModule : Module, orbtheme::Themed {
 			{"Default (1 V per pattern)", "ORB Walk (0.25 V per pattern, all 32)"});
 		configButton(COPY_PARAM, "Copy the pattern being edited");
 		configButton(PASTE_PARAM, "Paste into the pattern being edited");
+		// what the step inputs set in the playing pattern, in the order of the editor's rows
+		configSwitch(STEP_TARGET_PARAM, 0.f, 4.f, 0.f, "Step inputs set",
+			{"Gate (the step plays)", "Up (an octave up)", "Down (an octave down)", "Accent", "Slide"});
+		for (int i = 0; i < orbseq::STEPS; i++)
+			configInput(STEP_INPUT + i, string::f("Step %d (above 0 V: on, 0 V or below: off; the switch says what)", i + 1));
 		// orb-ui's Random defaults (tb303_editor.rs, RandomSettings)
 		configParam(RAND_NOTES_PARAM, 0.f, 100.f, 75.f, "Random: steps that play a note", "%");
 		configParam(RAND_ACCENT_PARAM, 0.f, 100.f, 25.f, "Random: notes with an accent", "%");
@@ -219,6 +231,16 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		configSwitch(RAND_SCALE_PARAM, 0.f, orbrand::SCALES - 1, orbrand::MINOR, "Random: scale", scales);
 		for (int p = RAND_NOTES_PARAM; p <= RAND_HIGH_PARAM; p++)
 			getParamQuantity(p)->snapEnabled = true;
+		configInput(SHUFFLE_INPUT, "Shuffle CV (±10 V = ±127)");
+		configInput(LEN_INPUT, "Length of the playing pattern (0 V = 1 step ... 10 V = 16 steps)");
+		{
+			const char* names[8] = {"Random notes CV (±10 V = ±100 %)", "Random accent CV (±10 V = ±100 %)",
+				"Random slide CV (±10 V = ±100 %)", "Random slide rests CV (±10 V = ±100 %)",
+				"Random lowest note CV (1 V/octave)", "Random highest note CV (1 V/octave)",
+				"Random scale root CV (1 V/octave: 1/12 V per semitone)", "Random scale CV (1 V per scale)"};
+			for (int i = 0; i < 8; i++)
+				configInput(RAND_CV_INPUT + i, names[i]);
+		}
 
 		configOutput(OUT_OUTPUT, "Audio (the voice's full scale is 5 V; soft limited to ±10 V)");
 		configOutput(SEQ_GATE_OUTPUT, "Gate of the played notes");
@@ -352,26 +374,66 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		}
 	}
 
+	// A Random knob plus its CV: `perVolt` of the knob's units per volt.
+	int randomValue(int i, float perVolt, int lo, int hi) {
+		float v = params[RAND_NOTES_PARAM + i].getValue() + inputs[RAND_CV_INPUT + i].getVoltage() * perVolt;
+		return clamp((int) std::round(v), lo, hi);
+	}
+
+	// The Random settings, the knobs with their CVs (also for the readout).
+	orbrand::Settings randomSettings() {
+		orbrand::Settings set;
+		set.notes = randomValue(0, 10.f, 0, 100);
+		set.accent = randomValue(1, 10.f, 0, 100);
+		set.slide = randomValue(2, 10.f, 0, 100);
+		set.slideRest = randomValue(3, 10.f, 0, 100);
+		set.low = randomValue(4, 12.f, 0, orbrand::TOTAL_PITCHES - 1);
+		set.high = randomValue(5, 12.f, 0, orbrand::TOTAL_PITCHES - 1);
+		// the root wraps by octaves
+		int root = (int) std::round(params[RAND_ROOT_PARAM].getValue() + inputs[RAND_CV_INPUT + 6].getVoltage() * 12.f);
+		set.root = (root % 12 + 12) % 12;
+		set.scale = randomValue(7, 1.f, 0, orbrand::SCALES - 1);
+		return set;
+	}
+
 	// Fills the pattern being edited from the Random knobs.
 	void randomize() {
-		orbrand::Settings set;
-		set.notes = (int) params[RAND_NOTES_PARAM].getValue();
-		set.accent = (int) params[RAND_ACCENT_PARAM].getValue();
-		set.slide = (int) params[RAND_SLIDE_PARAM].getValue();
-		set.slideRest = (int) params[RAND_SLIDE_REST_PARAM].getValue();
-		set.low = (int) std::round(params[RAND_LOW_PARAM].getValue());
-		set.high = (int) std::round(params[RAND_HIGH_PARAM].getValue());
+		orbrand::Settings set = randomSettings();
 		if (set.high < set.low)
 			std::swap(set.low, set.high);
-		set.root = (int) params[RAND_ROOT_PARAM].getValue();
-		set.scale = (int) params[RAND_SCALE_PARAM].getValue();
 		orbrand::randomize(seq.patterns[seq.pending], set, rng);
 		randomLight.trigger(0.1f);
+	}
+
+	// The step inputs: each patched one sets its step's gate, accent or slide in the playing
+	// pattern, on while the voltage is above 0 V.
+	void applyStepInputs() {
+		if (inputs[LEN_INPUT].isConnected()) {
+			float v = clamp(inputs[LEN_INPUT].getVoltage(), 0.f, 10.f);
+			seq.patterns[seq.current].length = 1 + (int) std::round(v / 10.f * (orbseq::STEPS - 1));
+		}
+		int target = (int) std::round(params[STEP_TARGET_PARAM].getValue());
+		orbseq::Pattern& p = seq.patterns[seq.current];
+		for (int i = 0; i < orbseq::STEPS; i++) {
+			if (!inputs[STEP_INPUT + i].isConnected())
+				continue;
+			uint8_t on = inputs[STEP_INPUT + i].getVoltage() > 0.f;
+			orbseq::Step& s = p.steps[i];
+			switch (target) {
+				case 0: s.gate = on; break;
+				// up and down exclude each other, as in the editor
+				case 1: s.up = on; if (on) s.down = 0; break;
+				case 2: s.down = on; if (on) s.up = 0; break;
+				case 3: s.accent = on; break;
+				default: s.slide = on; break;
+			}
+		}
 	}
 
 	void process(const ProcessArgs& args) override {
 		now++;
 		updatePattern();
+		applyStepInputs();
 		bool button = randomButton.process(params[RANDOM_PARAM].getValue() > 0.5f);
 		bool trig = randomTrigger.process(inputs[RANDOM_INPUT].getVoltage(), 0.1f, GATE_HIGH);
 		if (button || trig)
@@ -397,7 +459,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		if (clock)
 			clockLight.trigger(0.03f);
 		seq.pulsesPerStep = PULSES_PER_STEP[pulsesIndex];
-		seq.shuffle = (int) params[SHUFFLE_PARAM].getValue();
+		seq.shuffle = controlValue(SHUFFLE_PARAM, SHUFFLE_INPUT);
 
 		bool gate;
 		if (seqMode) {
@@ -453,6 +515,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		json_object_set_new(root, "pulsesPerStep", json_integer(PULSES_PER_STEP[pulsesIndex]));
 		json_object_set_new(root, "minGate", json_boolean(minGate));
 		json_object_set_new(root, "limiter", json_boolean(limiter));
+		json_object_set_new(root, "display", json_integer(displayStyle));
 		themeToJson(root);
 		json_t* pats = json_array();
 		for (int p = 0; p < orbseq::PATTERNS; p++) {
@@ -517,6 +580,8 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		}
 		if (json_t* l = json_object_get(root, "limiter"))
 			limiter = json_is_true(l);
+		if (json_t* d = json_object_get(root, "display"))
+			displayStyle = clamp((int) json_integer_value(d), 0, orbdisplay::STYLES - 1);
 		themeFromJson(root);
 		if (json_t* m = json_object_get(root, "minGate"))
 			minGate = json_is_true(m);
@@ -554,6 +619,8 @@ const float MODE_X = 71.f + SEQ_DX;
 const float CLOCK_X = 85.f + SEQ_DX;
 const float RESET_X = 98.f + SEQ_DX;
 const float SHUFFLE_X = 112.f + SEQ_DX;
+const float SHUFFLE_CV_X = 166.f;  // the shuffle's CV
+const float LEN_X = 179.f;  // the playing pattern's length CV
 const float SEQ_OUT_X[3] = {168.f + SEQ_DX, 181.f + SEQ_DX, 194.f + SEQ_DX};
 // the step editor's grid
 const float GRID_X = 77.f + SEQ_DX;
@@ -561,14 +628,19 @@ const float COL_W = 7.6f;
 const float LABEL_X = 70.5f + SEQ_DX;
 const float EDITOR_X = 64.f + SEQ_DX;  // the editor widget's left edge
 const float LEN_Y = 23.f, LEN_H = 4.5f;
-const float NOTE_Y = 29.5f, NOTE_H = 4.4f;  // 13 rows, the high C on top
-const float FLAG_Y = 89.f, FLAG_H = 5.f;  // GATE, UP, DOWN, ACC, SLIDE
+const float NOTE_Y = 29.5f, NOTE_H = 3.8f;  // 13 rows, the high C on top
+const float FLAG_Y = 80.5f, FLAG_H = 4.4f;  // GATE, UP, DOWN, ACC, SLIDE
+// the step CV inputs under the grid, in two staggered rows (odd steps above), and their switch
+const float STEP_ROW[2] = {110.3f, 119.5f};
+// the selector of what they set: five rows left of them
+const float STEP_SEL_X = 104.2f, STEP_SEL_Y = 106.6f, STEP_SEL_W = 12.6f, STEP_SEL_ROW = 3.4f;
 const int FLAGS = 5;
 // the Random section, right
 const float RAND_CX = 228.6f + SEQ_DX;
 const float RAND_X[2] = {217.f + SEQ_DX, 240.f + SEQ_DX};
 const float RAND_TOP = 23.f;
 const float RAND_ROWS[4] = {42.f, 62.f, 82.f, 102.f};
+const float RAND_PAIR_DX = 5.4f;  // each knob and its CV either side of RAND_X
 }  // namespace layout
 
 std::shared_ptr<window::Font> panelFont() {
@@ -680,10 +752,36 @@ struct StepEditor : OpaqueWidget {
 		const orbseq::Pattern& p = *pattern();
 		int pos = module && module->params[OrbBassModule::MODE_PARAM].getValue() > 0.5f
 			? module->seq.pos : -1;
-		const NVGcolor CELL = nvgRGB(0x30, 0x32, 0x3a);
-		const NVGcolor CELL_BLACK = nvgRGB(0x1f, 0x20, 0x25);
-		const NVGcolor CELL_OUT = nvgRGB(0x1a, 0x1a, 0x1e);
+		// the display style (context menu): the editor's own colors, or one color in shades
+		#ifdef ORB_SCREENSHOT_DISPLAY
+		int style = module ? module->displayStyle : ORB_SCREENSHOT_DISPLAY;
+#else
+		int style = module ? module->displayStyle : orbdisplay::COLORS;
+#endif
+		bool mono = orbdisplay::mono(style);
+		auto hue = [&](float shade) { return orbdisplay::hue(style, shade); };
+		const NVGcolor TEXT = mono ? hue(0.8f) : ::TEXT;
+		const NVGcolor TEXT_DIM = mono ? hue(0.5f) : nvgRGB(0x90, 0x90, 0x90);
+		const NVGcolor ORANGE = mono ? hue(1.f) : ::ORANGE;
+		const NVGcolor PLAYING = mono ? nvgLerpRGBA(hue(1.f), nvgRGB(0xff, 0xff, 0xff), 0.4f) : nvgRGB(0xff, 0xc0, 0x70);
+		NVGcolor glow = ORANGE;
+		glow.a = 0x30 / 255.f;
+		const NVGcolor CELL = mono ? hue(0.17f) : nvgRGB(0x30, 0x32, 0x3a);
+		const NVGcolor CELL_BLACK = mono ? hue(0.11f) : nvgRGB(0x1f, 0x20, 0x25);
+		const NVGcolor CELL_OUT = mono ? hue(0.07f) : nvgRGB(0x1a, 0x1a, 0x1e);
+		const NVGcolor LEN_IN = mono ? hue(0.26f) : nvgRGB(0x4a, 0x4d, 0x58);
+		const NVGcolor LEN_OUT = mono ? hue(0.12f) : nvgRGB(0x26, 0x27, 0x2c);
+		const NVGcolor REST = mono ? hue(0.38f) : nvgRGB(0x6a, 0x5a, 0x4a);
+		const NVGcolor REST_OUT = mono ? hue(0.26f) : nvgRGB(0x50, 0x44, 0x3a);
 		const NVGcolor INK = nvgRGB(0x10, 0x10, 0x10);
+		if (!lit && mono) {
+			// the tinted glass under the editor's plate
+			nvgBeginPath(vg);
+			nvgRoundedRect(vg, mm2px(EDITOR_X - 1.f), mm2px(LEN_Y - 1.2f), mm2px(GRID_X + orbseq::STEPS * COL_W + 2.1f - EDITOR_X),
+				mm2px(FLAG_Y + FLAGS * FLAG_H - LEN_Y + 2.f), mm2px(1.5f));
+			nvgFillColor(vg, orbdisplay::glass(style));
+			nvgFill(vg);
+		}
 		char num[4];
 
 		// the length row: step numbers, click sets the length; the playing step lights up
@@ -694,7 +792,7 @@ struct StepEditor : OpaqueWidget {
 			snprintf(num, sizeof(num), "%d", i + 1);
 			if (!lit) {
 				rect(vg, x + 0.4f, LEN_Y, COL_W - 0.8f, LEN_H,
-					i < p.length ? nvgRGB(0x4a, 0x4d, 0x58) : nvgRGB(0x26, 0x27, 0x2c));
+					i < p.length ? LEN_IN : LEN_OUT);
 				if (i != pos)
 					text(vg, x + COL_W / 2, LEN_Y + LEN_H / 2, 6.f, TEXT, num);
 			}
@@ -710,7 +808,7 @@ struct StepEditor : OpaqueWidget {
 			nvgBeginPath(vg);
 			nvgRoundedRect(vg, mm2px(x + 0.2f), mm2px(NOTE_Y), mm2px(COL_W - 0.4f),
 				mm2px(FLAG_Y + FLAGS * FLAG_H - NOTE_Y), mm2px(0.6f));
-			nvgFillColor(vg, nvgRGBA(0xf2, 0x8a, 0x2e, 0x30));
+			nvgFillColor(vg, glow);
 			nvgFill(vg);
 		}
 
@@ -721,7 +819,7 @@ struct StepEditor : OpaqueWidget {
 			int note = 12 - r;
 			float y = NOTE_Y + r * NOTE_H;
 			if (!lit)
-				text(vg, LABEL_X, y + NOTE_H / 2, 6.f, BLACK[note] ? nvgRGB(0x90, 0x90, 0x90) : TEXT, NAMES[note]);
+				text(vg, LABEL_X, y + NOTE_H / 2, 6.f, BLACK[note] ? TEXT_DIM : TEXT, NAMES[note]);
 			for (int i = 0; i < orbseq::STEPS; i++) {
 				float x = GRID_X + i * COL_W;
 				bool in = i < p.length;
@@ -733,20 +831,24 @@ struct StepEditor : OpaqueWidget {
 					// rests (gray: a slide rest holds the note) and steps past the length stay unlit
 					if (here && !(s.gate && in))
 						rect(vg, x + 0.9f, y + 0.8f, COL_W - 1.8f, NOTE_H - 1.6f,
-							in ? nvgRGB(0x6a, 0x5a, 0x4a) : nvgRGB(0x50, 0x44, 0x3a));
+							in ? REST : REST_OUT);
 				}
 				else if (here && s.gate && in) {
 					led(vg, x + 0.9f, y + 0.8f, COL_W - 1.8f, NOTE_H - 1.6f,
-						i == pos ? nvgRGB(0xff, 0xc0, 0x70) : ORANGE);
+						i == pos ? PLAYING : ORANGE);
 				}
 			}
 		}
 
 		// the flag rows
 		static const char* FLAG_NAMES[FLAGS] = {"GATE", "UP", "DOWN", "ACC", "SLIDE"};
-		static const NVGcolor FLAG_COLORS[FLAGS] = {
+		static const NVGcolor OWN_FLAG_COLORS[FLAGS] = {
 			nvgRGB(0xe0, 0x40, 0x30), nvgRGB(0x40, 0xa0, 0xe0), nvgRGB(0x40, 0xa0, 0xe0),
 			nvgRGB(0xf0, 0xd0, 0x30), nvgRGB(0x50, 0xd0, 0x70)};
+		static const float FLAG_SHADES[FLAGS] = {1.f, 0.8f, 0.8f, 0.9f, 0.7f};
+		NVGcolor FLAG_COLORS[FLAGS];
+		for (int f = 0; f < FLAGS; f++)
+			FLAG_COLORS[f] = mono ? hue(FLAG_SHADES[f]) : OWN_FLAG_COLORS[f];
 		for (int f = 0; f < FLAGS; f++) {
 			float y = FLAG_Y + f * FLAG_H;
 			if (!lit)
@@ -1024,6 +1126,86 @@ struct PatternKeypad : OpaqueWidget {
 	}
 };
 
+// What the step inputs set: five rows (GATE, UP, DOWN, ACC, SLIDE, as the editor's), a click
+// picks one; the chosen one's LED is lit in its row's color.
+struct StepTargetSelect : app::ParamWidget {
+	static constexpr const char* NAMES[5] = {"GATE", "UP", "DOWN", "ACC", "SLIDE"};
+
+	int value() {
+		engine::ParamQuantity* q = getParamQuantity();
+		return q ? (int) std::round(q->getValue()) : 0;
+	}
+
+	static NVGcolor color(int r) {
+		static const NVGcolor c[5] = {nvgRGB(0xe0, 0x40, 0x30), nvgRGB(0x40, 0xa0, 0xe0), nvgRGB(0x40, 0xa0, 0xe0),
+			nvgRGB(0xf0, 0xd0, 0x30), nvgRGB(0x50, 0xd0, 0x70)};
+		return c[r];
+	}
+
+	float rowY(int r) {
+		return mm2px(0.3f + (r + 0.5f) * layout::STEP_SEL_ROW);
+	}
+
+	void draw(const DrawArgs& args) override {
+		std::shared_ptr<window::Font> font = panelFont();
+		if (!font)
+			return;
+		nvgFontFaceId(args.vg, font->handle);
+		nvgFontSize(args.vg, 5.5f);
+		nvgTextAlign(args.vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+		engine::Module* m = module;
+		for (int r = 0; r < 5; r++) {
+			float y = rowY(r);
+			// the unlit LED
+			nvgBeginPath(args.vg);
+			nvgCircle(args.vg, mm2px(1.6f), y, mm2px(0.9f));
+			nvgFillColor(args.vg, nvgRGB(0x18, 0x18, 0x1a));
+			nvgFill(args.vg);
+			nvgFillColor(args.vg, orbtheme::labelColor(m, "OrbBass", layout::STEP_SEL_X + 4.f,
+				layout::STEP_SEL_Y + 0.3f + (r + 0.5f) * layout::STEP_SEL_ROW, false));
+			nvgText(args.vg, mm2px(3.4f), y, NAMES[r], nullptr);
+		}
+		ParamWidget::draw(args);
+	}
+
+	void drawLayer(const DrawArgs& args, int layer) override {
+		if (layer == 1) {
+			int r = value();
+			NVGcolor c = color(clamp(r, 0, 4));
+			float x = mm2px(1.6f), y = rowY(clamp(r, 0, 4));
+			float bloom = settings::haloBrightness;
+			if (bloom > 0.f) {
+				NVGcolor inner = c, outer = c;
+				inner.a = std::min(1.f, 1.8f * bloom);
+				outer.a = 0.f;
+				nvgBeginPath(args.vg);
+				nvgCircle(args.vg, x, y, mm2px(2.4f));
+				nvgFillPaint(args.vg, nvgRadialGradient(args.vg, x, y, mm2px(0.6f), mm2px(2.4f), inner, outer));
+				nvgFill(args.vg);
+			}
+			nvgBeginPath(args.vg);
+			nvgCircle(args.vg, x, y, mm2px(0.8f));
+			nvgFillColor(args.vg, c);
+			nvgFill(args.vg);
+		}
+		ParamWidget::drawLayer(args, layer);
+	}
+
+	void onButton(const ButtonEvent& e) override {
+		if (e.action == GLFW_PRESS && e.button == GLFW_MOUSE_BUTTON_LEFT) {
+			engine::ParamQuantity* q = getParamQuantity();
+			if (q) {
+				int r = clamp((int) ((e.pos.y - mm2px(0.3f)) / mm2px(layout::STEP_SEL_ROW)), 0, 4);
+				q->setValue((float) r);
+			}
+			e.consume(this);
+			return;
+		}
+		ParamWidget::onButton(e);
+	}
+};
+constexpr const char* StepTargetSelect::NAMES[5];
+
 // The Random knobs' values under them (percentages, note names, root and scale).
 struct RandomReadout : TransparentWidget {
 	OrbBassModule* module = nullptr;
@@ -1041,8 +1223,19 @@ struct RandomReadout : TransparentWidget {
 			int id = OrbBassModule::RAND_NOTES_PARAM + i;
 			std::string v;
 			if (module) {
-				ParamQuantity* q = module->getParamQuantity(id);
-				v = q->getDisplayValueString() + q->getUnit();
+				// the knobs with their CVs
+				orbrand::Settings set = module->randomSettings();
+				static const char* roots[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+				const int pct[4] = {set.notes, set.accent, set.slide, set.slideRest};
+				if (i < 4)
+					v = string::f("%d%%", pct[i]);
+				else if (i < 6)
+					v = pitchName(i == 4 ? set.low : set.high);
+				else if (i == 6)
+					v = roots[set.root];
+				else
+					v = orbrand::scaleName(set.scale);
+				(void) id;
 			}
 			else {
 				static const char* defaults[8] = {"75%", "25%", "20%", "15%", "C2", "C3", "C", "Minor"};
@@ -1108,6 +1301,15 @@ struct OrbBassWidget : ModuleWidget {
 		labels->add(PATCV_X, CLIP_Y - 6.f, "COPY", 6.5f);
 		addParam(createParamCentered<VCVButton>(mm2px(Vec(PATSW_X, CLIP_Y)), module, OrbBassModule::PASTE_PARAM));
 		labels->add(PATSW_X, CLIP_Y - 6.f, "PASTE", 6.5f);
+
+		// the step inputs under the grid's columns, and what they set
+		for (int i = 0; i < orbseq::STEPS; i++)
+			addInput(createInputCentered<PJ301MPort>(mm2px(Vec(GRID_X + (i + 0.5f) * COL_W, STEP_ROW[i % 2])), module,
+				OrbBassModule::STEP_INPUT + i));
+		StepTargetSelect* sel = createParam<StepTargetSelect>(mm2px(Vec(STEP_SEL_X, STEP_SEL_Y)), module,
+			OrbBassModule::STEP_TARGET_PARAM);
+		sel->box.size = mm2px(Vec(STEP_SEL_W, 5 * STEP_SEL_ROW + 0.6f));
+		addChild(sel);
 
 		const int knobs[2][3] = {
 			{OrbBassModule::TUNE_PARAM, OrbBassModule::CUTOFF_PARAM, OrbBassModule::RESO_PARAM},
@@ -1176,6 +1378,10 @@ struct OrbBassWidget : ModuleWidget {
 		addParam(createParamCentered<orbtheme::SmallKnob>(mm2px(Vec(SHUFFLE_X, TOP_ROW)), module,
 			OrbBassModule::SHUFFLE_PARAM));
 		labels->add(SHUFFLE_X, TOP_ROW - 6.f, "SHUFFLE", 7.f);
+		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(SHUFFLE_CV_X, TOP_ROW)), module, OrbBassModule::SHUFFLE_INPUT));
+		labels->add(SHUFFLE_CV_X, TOP_ROW - 6.f, "SHUF CV", 7.f);
+		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(LEN_X, TOP_ROW)), module, OrbBassModule::LEN_INPUT));
+		labels->add(LEN_X, TOP_ROW - 6.f, "LEN", 7.f);
 
 		const int seqOuts[3] = {OrbBassModule::SEQ_GATE_OUTPUT, OrbBassModule::SEQ_VOCT_OUTPUT,
 			OrbBassModule::SEQ_ACC_OUTPUT};
@@ -1200,8 +1406,11 @@ struct OrbBassWidget : ModuleWidget {
 		for (int i = 0; i < 8; i++) {
 			float x = RAND_X[i % 2];
 			float y = RAND_ROWS[i / 2];
-			addParam(createParamCentered<orbtheme::SmallKnob>(mm2px(Vec(x, y)), module,
+			// the knob left, its CV right
+			addParam(createParamCentered<orbtheme::SmallKnob>(mm2px(Vec(x - RAND_PAIR_DX, y)), module,
 				OrbBassModule::RAND_NOTES_PARAM + i));
+			addInput(createInputCentered<PJ301MPort>(mm2px(Vec(x + RAND_PAIR_DX, y)), module,
+				OrbBassModule::RAND_CV_INPUT + i));
 			labels->add(x, y - 7.f, randNames[i], 7.f);
 		}
 		labels->add(RAND_CX, 117.f, "fills the pattern", 6.f);
@@ -1220,6 +1429,8 @@ struct OrbBassWidget : ModuleWidget {
 		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
 		menu->addChild(createIndexPtrSubmenuItem("Trim", orbtheme::trimNames(), &module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Background", orbtheme::backgroundNames(), &module->grain));
+		menu->addChild(createIndexPtrSubmenuItem("Display (step editor)", orbdisplay::names("Default (the editor's colors)"),
+			&module->displayStyle));
 		menu->addChild(createIndexPtrSubmenuItem("Clock pulses per step",
 			{"1 (16ths)", "2", "3", "4 (16 PPQN)", "6 (24 PPQN)", "12 (48 PPQN)"}, &module->pulsesIndex));
 		menu->addChild(createBoolPtrMenuItem("Output soft limiter (untouched below 8 V, ceiling 10 V)", "",
