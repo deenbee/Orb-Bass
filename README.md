@@ -38,13 +38,14 @@ wood; patches saved before keep the orange.
 **Background** sets the panel's background: plain, or the grain of OpenRB-338's rack panels
 (only the background, under the plates), on the panel's own color or on OpenRB-338's blue.
 
-![The three panels](docs/themes.png)
+![The eight panels, left to right in the menu's order](docs/themes.png)
 
 ![The grain background](docs/grain.png)
 
-The knobs are OpenRB-338's own art (its `orb-ui-art` crate draws them in code, GPL-3.0),
-adapted for Rack's SVG renderer by `tools/make_art.py`, which also makes the light panels from
-the dark ones. Run it after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx.svg`).
+The 303, 808 and 909 knobs are OpenRB-338's own art (its `orb-ui-art` crate draws them in code,
+GPL-3.0), adapted for Rack's SVG renderer; the ReBirth and bar knobs are drawn after ReBirth's.
+`tools/make_art.py` draws them all, and also makes the light panels from the dark ones. Run it
+after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx.svg` ...).
 
 ## ORB Bass (58 HP)
 
@@ -77,11 +78,11 @@ the dark ones. Run it after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx
   ORB Walk), counted from the key last pressed (after A1: 0 V = A1, 1 V = A2,
   8 V = B1 ...; negative volts count down, and it wraps after D8). A voltage must pass 0.6 of a pattern beyond the last
   whole one to move, so a CV near a boundary does not flicker.
-- SHUF CV (by SHUFFLE): added to the knob, ±10 V = ±127.
-- LEN input (by SHUFFLE): while patched, the playing pattern's length, 0 V = 1 step to 10 V = 16
-  steps; it writes into the pattern as the LEN row does.
-- Per pattern: length (LEN row) and shuffle (SHUF key). CLR clears the selected pattern. The SHUFFLE knob sets the amount: it delays
-  the second 16th of each 8th.
+- Per pattern: length (LEN row) and shuffle (SHUF key). CLR clears the selected pattern. The
+  SHUFFLE knob sets the amount: it delays the second 16th of each 8th.
+- SHUF CV (right of SHUFFLE): added to the knob, ±10 V = ±127.
+- LEN input (right of SHUF CV): while patched, the playing pattern's length, 0 V = 1 step to
+  10 V = 16 steps; it writes into the pattern as the LEN row does.
 - Per step: a note C..C, UP/DOWN octave, GATE (off = rest), ACC, SLIDE. Click a note again to
   turn it into a rest. A rest with SLIDE (a "slide rest", gray) holds the previous note.
 - The lit steps glow in a dark room and follow Rack's light bloom. **Display (step editor)** in the
@@ -208,9 +209,9 @@ walks in shades of it).
 - **PATTERN**: patch it to the Bass's PATTERN CV. It gives a random pattern among **RANGE**
   (1..32) patterns counted from the key last pressed on the Bass: after A1 and with RANGE 4,
   patterns A1 to A4. It sends 0.25 V per pattern: put the switch next to the Bass's PATTERN CV
-  on **WALK**. A new one comes at each trigger on **NEXT**, or
-  on TRIG while NEXT is unpatched, or every four points of the walk with neither. The Bass
-  changes pattern at the end of the one playing.
+  on **WALK**. A new one comes at each trigger on **NEXT**, or on TRIG while NEXT is unpatched,
+  or every four points of the walk with neither. The Bass changes pattern at the end of the one
+  playing. The display's corner shows the offset and the range (PAT +2/4).
 
 ## Building
 
