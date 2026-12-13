@@ -4,7 +4,9 @@
 # - walk_test: ORB Walk's random generators;
 # - voice_test: the C++ voice against the Rust engine;
 # - fx_test: the C++ effects (distortion, delay, compressor) against the Rust engine;
-# - pcf_test, master_test: the C++ PCF, vinyl unit and bitcrusher against the Rust engine.
+# - pcf_test, master_test: the C++ PCF, vinyl unit and bitcrusher against the Rust engine;
+# - mix_test: ORB Mix's mixer, with its distortion and compressor, against the engine's own
+#   (Frame::block).
 # The two need cargo and the Rust target x86_64-pc-windows-gnu; skip them with NO_RUST=1.
 # The voice and the effects are compiled with the flags Rack's compile.mk uses plus the ones the
 # Makefile adds for Tb303.cpp and Effects.cpp, so the tests check the code as the plugin builds it.
@@ -85,3 +87,9 @@ g++ -o "$out/master_test.exe" "$out/master_test.o" "$out/orb_master.o" "$out/Mas
 	../orb-bass-core/target/x86_64-pc-windows-gnu/release/liborb_bass_core.a \
 	-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp
 "$out/master_test.exe"
+
+g++ $RACK $STRICT -c mix_test.cpp -o "$out/mix_test.o"
+g++ -o "$out/mix_test.exe" "$out/mix_test.o" "$out/Effects.o" "$out/EffectsTables.o" \
+	../orb-bass-core/target/x86_64-pc-windows-gnu/release/liborb_bass_core.a \
+	-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp
+"$out/mix_test.exe"

@@ -26,3 +26,5 @@ build/src/Tb303.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=
 build/src/Effects.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=off
 build/src/Pcf.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=off
 build/src/Master.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=off
+# ORB Mix's mixer (src/Mixer.hpp) is inlined there (test/mix_test.cpp).
+build/src/OrbMix.cpp.o: CXXFLAGS += -fno-unsafe-math-optimizations -ffp-contract=off

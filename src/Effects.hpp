@@ -109,7 +109,9 @@ struct Chain {
 
 	Chain();
 	void reset();
-	void process(const float in[BLOCK], float l[BLOCK], float r[BLOCK]);
+	// sendIn (not in orb-engine, may be null): a signal into the delay alone, as a mixer
+	// channel at level 127 sending 127 would add it (ORB Mix's send bus)
+	void process(const float in[BLOCK], float l[BLOCK], float r[BLOCK], const float* sendIn = nullptr);
 };
 
 }  // namespace orbfx

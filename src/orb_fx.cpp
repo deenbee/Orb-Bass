@@ -64,12 +64,18 @@ void orb_fx_reset(OrbFx* f) {
 }
 
 void orb_fx_process(OrbFx* f, const float* in, float* out_l, float* out_r) {
+	orb_fx_process_send(f, in, nullptr, out_l, out_r);
+}
+
+void orb_fx_process_send(OrbFx* f, const float* in, const float* send_in, float* out_l, float* out_r) {
 	if (!f || !in || !out_l || !out_r)
 		return;
-	float bus[ORB_FX_BLOCK];
+	float bus[ORB_FX_BLOCK], extra[ORB_FX_BLOCK];
 	std::memcpy(bus, in, sizeof bus);
+	if (send_in)
+		std::memcpy(extra, send_in, sizeof extra);
 	float l[ORB_FX_BLOCK], r[ORB_FX_BLOCK];
-	f->chain.process(bus, l, r);
+	f->chain.process(bus, l, r, send_in ? extra : nullptr);
 	std::memcpy(out_l, l, sizeof l);
 	std::memcpy(out_r, r, sizeof r);
 }

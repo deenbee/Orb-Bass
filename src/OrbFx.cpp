@@ -1,6 +1,11 @@
 // ORB FX: the distortion, delay and compressor of orb-engine (src/Effects.cpp through
 // orb_fx.h) in series as a Rack module, mono in, stereo out.
 //
+// IN is a ReBirth mixer channel: through the distortion, dry to the outputs and into the delay
+// by the SEND knob. SEND IN goes into the delay alone, at full send (a channel at level 127
+// sending 127): with ORB Mix's SEND patched there and IN left free, the outputs carry the
+// delay's return only, for ORB Mix's RET inputs.
+//
 // The effects run in 64-sample blocks at 44.1 kHz, as in ReBirth: the input is converted from
 // Rack's sample rate to 44.1 kHz, processed a block at a time, and converted back, both ways
 // with Rack's Speex resampler. Controls are read once per block. The delay follows the tempo
@@ -21,7 +26,7 @@ namespace {
 const float GATE_HIGH = 1.f;
 // Rack-rate input frames converted at a time
 const int CHUNK = 16;
-// 44.1 kHz frames waiting for a block
+// 44.1 kHz frames waiting for a block (two channels interleaved: IN, SEND IN)
 const int FIFO_CAP = 256;
 // converted output frames (stereo): a block at 192 kHz is ~280 frames
 const int OUT_CAP = 1024;
@@ -89,6 +94,7 @@ struct OrbFxModule : Module, orbtheme::Themed {
 		COMP_THRESHOLD_INPUT,
 		AUDIO_INPUT,
 		CLOCK_INPUT,
+		SEND_IN_INPUT,
 		INPUTS_LEN
 	};
 	enum OutputId { LEFT_OUTPUT, RIGHT_OUTPUT, OUTPUTS_LEN };
@@ -96,11 +102,11 @@ struct OrbFxModule : Module, orbtheme::Themed {
 
 	OrbFx* fx = nullptr;
 
-	dsp::SampleRateConverter<1> srcIn;
+	dsp::SampleRateConverter<2> srcIn;
 	dsp::SampleRateConverter<2> srcOut;
-	float inChunk[CHUNK] = {};
+	float inChunk[2 * CHUNK] = {};
 	int inChunkLen = 0;
-	float fifo[FIFO_CAP] = {};
+	float fifo[2 * FIFO_CAP] = {};
 	int fifoLen = 0;
 	float outBuf[2 * OUT_CAP] = {};
 	int outRead = 0, outLen = 0;
@@ -167,6 +173,9 @@ struct OrbFxModule : Module, orbtheme::Themed {
 		configInput(COMP_AMOUNT_INPUT, "Compressor amount CV (±10 V = ±127)");
 		configInput(COMP_THRESHOLD_INPUT, "Compressor threshold CV (±10 V = ±127)");
 		configInput(AUDIO_INPUT, "Audio (5 V is the effects' full scale)");
+		configInput(SEND_IN_INPUT,
+			"Send in: into the delay alone at full send, no dry signal (ORB Mix's SEND; leave IN free for the "
+			"delay's return only)");
 		configInput(CLOCK_INPUT, "Clock: the delay follows its tempo (one pulse per 16th by default)");
 		configOutput(LEFT_OUTPUT, "Left (with the right unpatched: the mono mix; soft limited to ±10 V)");
 		configOutput(RIGHT_OUTPUT, "Right (soft limited to ±10 V)");
@@ -174,7 +183,7 @@ struct OrbFxModule : Module, orbtheme::Themed {
 		configBypass(AUDIO_INPUT, RIGHT_OUTPUT);
 
 		fx = orb_fx_new();
-		srcIn.setChannels(1);
+		srcIn.setChannels(2);
 		srcOut.setChannels(2);
 	}
 
@@ -288,10 +297,15 @@ struct OrbFxModule : Module, orbtheme::Themed {
 	void runBlocks() {
 		while (fifoLen >= ORB_FX_BLOCK) {
 			applyParams();
+			float in[ORB_FX_BLOCK], sendIn[ORB_FX_BLOCK];
+			for (int i = 0; i < ORB_FX_BLOCK; i++) {
+				in[i] = fifo[2 * i];
+				sendIn[i] = fifo[2 * i + 1];
+			}
 			float l[ORB_FX_BLOCK], r[ORB_FX_BLOCK];
-			orb_fx_process(fx, fifo, l, r);
+			orb_fx_process_send(fx, in, inputs[SEND_IN_INPUT].isConnected() ? sendIn : nullptr, l, r);
 			fifoLen -= ORB_FX_BLOCK;
-			std::memmove(fifo, fifo + ORB_FX_BLOCK, fifoLen * sizeof(float));
+			std::memmove(fifo, fifo + 2 * ORB_FX_BLOCK, 2 * fifoLen * sizeof(float));
 			distMeter = orb_fx_get_param(fx, ORB_FX_DIST, ORB_FX_DIST_METER);
 			delayMeter = orb_fx_get_param(fx, ORB_FX_DELAY, ORB_FX_DELAY_METER);
 			compGain = orb_fx_get_param(fx, ORB_FX_COMP, ORB_FX_COMP_GAIN_METER);
@@ -322,15 +336,20 @@ struct OrbFxModule : Module, orbtheme::Themed {
 		float x = inputs[AUDIO_INPUT].getVoltage() / orblimit::GAIN;
 		if (!std::isfinite(x))
 			x = 0.f;
-		inChunk[inChunkLen++] = x;
+		float y = inputs[SEND_IN_INPUT].getVoltage() / orblimit::GAIN;
+		if (!std::isfinite(y))
+			y = 0.f;
+		inChunk[2 * inChunkLen] = x;
+		inChunk[2 * inChunkLen + 1] = y;
+		inChunkLen++;
 		if (inChunkLen == CHUNK) {
 			int inFrames = CHUNK;
 			int outFrames = FIFO_CAP - fifoLen;
-			srcIn.process(inChunk, 1, &inFrames, fifo + fifoLen, 1, &outFrames);
+			srcIn.process(inChunk, 2, &inFrames, fifo + 2 * fifoLen, 2, &outFrames);
 			fifoLen += outFrames;
 			inChunkLen -= inFrames;
 			if (inChunkLen > 0)
-				std::memmove(inChunk, inChunk + inFrames, inChunkLen * sizeof(float));
+				std::memmove(inChunk, inChunk + 2 * inFrames, 2 * inChunkLen * sizeof(float));
 			runBlocks();
 		}
 
@@ -627,11 +646,12 @@ struct OrbFxWidget : ModuleWidget {
 		// input, clock, tempo, outputs
 		const float ioLabel = IO_ROW - 6.f;
 		jack(COL[0], IO_ROW, M::AUDIO_INPUT, "IN", ioLabel);
-		jack(COL[1], IO_ROW, M::CLOCK_INPUT, "CLOCK", ioLabel);
-		addChild(createLightCentered<SmallLight<YellowLight>>(mm2px(Vec(COL[1] + 5.5f, IO_ROW - 3.5f)), module,
+		jack(COL[1], IO_ROW, M::SEND_IN_INPUT, "SEND IN", ioLabel);
+		jack(COL[2], IO_ROW, M::CLOCK_INPUT, "CLOCK", ioLabel);
+		addChild(createLightCentered<SmallLight<YellowLight>>(mm2px(Vec(COL[2] + 5.5f, IO_ROW - 3.5f)), module,
 			M::CLOCK_LIGHT));
-		addParam(createParamCentered<orbtheme::SmallKnob>(mm2px(Vec(COL[2], IO_ROW)), module, M::TEMPO_PARAM));
-		labels->add(COL[2], ioLabel, "TEMPO", LABEL_SIZE);
+		addParam(createParamCentered<orbtheme::SmallKnob>(mm2px(Vec(COL[3], IO_ROW)), module, M::TEMPO_PARAM));
+		labels->add(COL[3], ioLabel, "TEMPO", LABEL_SIZE);
 		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(COL[4], IO_ROW)), module, M::LEFT_OUTPUT));
 		labels->add(COL[4], ioLabel, "OUT L", LABEL_SIZE, true);
 		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(COL[5], IO_ROW)), module, M::RIGHT_OUTPUT));

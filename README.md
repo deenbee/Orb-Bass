@@ -6,6 +6,9 @@ Modules for [VCV Rack 2](https://vcvrack.com) ported sample-exactly from the Ope
 - **ORB Bass**: an acid bass voice with its own 16-step sequencer and a random pattern
   generator, a C++ port of the engine's 303-style voice.
 - **ORB FX**: the engine's distortion, delay and compressor in series.
+- **ORB Mix**: the engine's mixer: four channels with level, pan, delay send, mute and a
+  distortion switch, the compressor on the master or a channel, and a send and return for the
+  delay of ORB FX.
 - **ORB PCF**: the engine's pattern controlled filter, a filter whose envelope 55 step
   patterns trigger in time with a clock.
 - **ORB Vinyl**: the vinyl simulator of OpenRB-F38's master rack.
@@ -130,6 +133,39 @@ passes at unity. Each effect has an ON button; the effects run in 64-sample bloc
 - CV inputs for every knob but TEMPO (±10 V = ±127; ±32 for STEPS).
 - IN: 5 V is the effects' full scale. OUT L/R: with R unpatched, L carries the mono mix. The
   outputs have the same soft limiter as ORB Bass (context menu).
+- **SEND IN**: a second input that goes into the delay alone, at full send, with no dry signal
+  and no distortion, as the original mixer's send bus feeds its delay. With IN free, OUT L/R
+  carry only the delay's return: patch ORB Mix's SEND here and the outputs into its RET L/R.
+  With both patched, the outputs carry IN's dry signal and the delay's return of both.
+
+## ORB Mix (30 HP)
+
+The original's mixer, with its one distortion and one compressor. It runs as the original
+does, in 64-sample blocks at 44.1 kHz (at that rate its output is the engine's bit for bit),
+with the sample rate converted on the way in and out (about 2 to 3 ms of latency). The
+controls are read every 16 blocks (about 23 ms) and the levels glide to them, as in the
+original.
+
+- **Four channels**: IN (5 V is full scale), SEND (into the delay), PAN, LEVEL (0..127, 100
+  by default), **MUTE** and **DIST** (the channel through the distortion), a meter, and CV
+  inputs for PAN and LEVEL (±10 V = ±127). The pan law is the original's: full level in the
+  centre, the far side cut towards the ends.
+- **Master**: MASTER level with its CV, L/R meters, OUT L/R (with R unpatched, L carries the
+  mono mix; soft limiter in the context menu).
+- **Delay**: SEND carries the send bus; RET L/R bring the delay's return into the master,
+  before the compressor and the master level. With ORB FX: ORB Mix's SEND into ORB FX's
+  SEND IN (its IN left free), ORB FX's OUT L/R into RET L/R. The delay's PAN on ORB FX places
+  the echoes, wherever the channel is panned: a channel panned left with the delay panned
+  right echoes on the right, as in the original.
+- **DIST**: AMOUNT and SHAPE, each with its CV below it; every channel with DIST on goes
+  through the one distortion.
+- **COMP**: AMOUNT and THRESHOLD, each with its CV below it, and **COMP ON** for its place:
+  off, the master (after the delay's return, stereo linked) or one channel (after its
+  distortion). The G meter shows its gain (the fourth segment is unity). It is the original's
+  gentle compressor: at its defaults it takes about half a dB off a bass line; AMOUNT high and
+  THRESHOLD low make it work harder.
+- **Delay send** in the context menu: ReBirth 2.0's (level x send, before the pan) or Vintage
+  (after the pan).
 
 ## ORB PCF (16 HP)
 
@@ -226,7 +262,7 @@ make install    # the .vcvplugin into Rack's user plugin folder
 On Windows, `sh build.sh install` runs the build with MSYS2's tools (it passes `TMP`/`TEMP`,
 which MSYS2's runtime drops; without them g++ fails with "Error 3").
 
-`src/Tb303.cpp`, `src/Effects.cpp`, `src/Pcf.cpp` and `src/Master.cpp` must keep IEEE double arithmetic as written: the Makefile
+`src/Tb303.cpp`, `src/Effects.cpp`, `src/Pcf.cpp`, `src/Master.cpp` and `src/OrbMix.cpp` (which inlines `src/Mixer.hpp`) must keep IEEE double arithmetic as written: the Makefile
 compiles them with `-fno-unsafe-math-optimizations -ffp-contract=off`, overriding Rack's
 `-funsafe-math-optimizations`.
 
@@ -245,6 +281,10 @@ compiles them with `-fno-unsafe-math-optimizations -ffp-contract=off`, overridin
 - `test/pcf_test.cpp`: the C++ PCF against the Rust engine, bit for bit (output, parameter and
   meter bytes, envelope), over 1500 random scripts of parameter changes, song positions (steady,
   jumps, resets) and inputs (about 24 million samples).
+- `test/mix_test.cpp`: ORB Mix's mixer (`src/Mixer.hpp`) against the engine's own mixer
+  (`Frame::block`, with its distortion and compressor), bit for bit (master and send bus), over
+  40000 blocks of random input, returns and control changes (levels, pans, sends, mutes,
+  distortion switches, the compressor's place and controls, the Vintage send).
 - `test/master_test.cpp`: the C++ vinyl unit and bitcrusher against OpenRB-F38's master rack,
   bit for bit (outputs, the record's turn, the crusher's peak), over 400 random scripts each of
   parameter changes (also out of range), on/off and run/stop, block lengths and stereo input
@@ -257,7 +297,7 @@ The bit-for-bit ones need `orb-bass-core` (below), cargo and the `x86_64-pc-wind
 ## orb-bass-core
 
 `orb-bass-core/` is a small Rust crate with the same C APIs (`src/orb_bass.h`, `src/orb_fx.h`, `src/orb_pcf.h`,
-`src/orb_master.h`) over `orb-engine` itself. It is not part of the plugin: it is the reference the tests compare
+`src/orb_master.h`) over `orb-engine` itself, and a test-only reference of the mixer (`src/mix.rs`). It is not part of the plugin: it is the reference the tests compare
 against, and it generates `src/Tb303Tables.cpp`, `src/EffectsTables.cpp` and `src/PcfTables.cpp`
 (`cargo test write_cpp_tables -- --ignored`, `write_cpp_fx_tables`, `write_cpp_pcf_tables`). It expects an
 OpenRB-338 checkout at the path in `orb-bass-core/Cargo.toml`.

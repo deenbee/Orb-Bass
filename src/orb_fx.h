@@ -70,6 +70,10 @@ void orb_fx_reset(OrbFx* f);
 /* one block: in[64] into out_l[64] and out_r[64] at 44.1 kHz; in may be one of the outputs;
  * any null pointer does nothing */
 void orb_fx_process(OrbFx* f, const float* in, float* out_l, float* out_r);
+/* as orb_fx_process, with send_in[64] (null: none) into the delay alone, as a second mixer
+ * channel at level 127 sending 127: the outputs carry in's dry signal and the delay's return of
+ * both (the plugin's own, not in orb-engine or orb-bass-core) */
+void orb_fx_process_send(OrbFx* f, const float* in, const float* send_in, float* out_l, float* out_r);
 
 #ifdef __cplusplus
 }

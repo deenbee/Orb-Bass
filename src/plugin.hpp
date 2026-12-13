@@ -11,3 +11,4 @@ extern Model* modelOrbPcf;
 extern Model* modelOrbVinyl;
 extern Model* modelOrbBcsh;
 extern Model* modelOrbWalk;
+extern Model* modelOrbMix;

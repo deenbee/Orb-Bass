@@ -468,7 +468,7 @@ void Chain::reset() {
 	delay.reset();
 }
 
-void Chain::process(const float in[BLOCK], float l[BLOCK], float r[BLOCK]) {
+void Chain::process(const float in[BLOCK], float l[BLOCK], float r[BLOCK], const float* sendIn) {
 	if ((counter & 15) == 0) {
 		dist.update();
 		comp.update();
@@ -486,6 +486,11 @@ void Chain::process(const float in[BLOCK], float l[BLOCK], float r[BLOCK]) {
 	float sg = st((double) level(127) * (double) level(sendLevel) + (double) GUARD);
 	for (int i = 0; i < BLOCK; i++)
 		send[i] = st((double) bus[i] * (double) sg + (double) send[i]);
+	if (sendIn) {
+		float sgMax = st((double) level(127) * (double) level(127) + (double) GUARD);
+		for (int i = 0; i < BLOCK; i++)
+			send[i] = st((double) sendIn[i] * (double) sgMax + (double) send[i]);
+	}
 	delay.process(send, l, r, ctx);
 	if (compMaster)
 		comp.processStereo(l, r, ctx);
