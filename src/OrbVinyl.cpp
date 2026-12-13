@@ -7,6 +7,7 @@
 // and stops the record (its noise and its wow fade in and out over about 150 ms).
 
 #include "plugin.hpp"
+#include "DisplayStyle.hpp"
 #include "Limiter.hpp"
 #include "StereoBlocks.hpp"
 #include "Theme.hpp"
@@ -72,6 +73,7 @@ struct OrbVinylModule : Module, orbtheme::Themed {
 	dsp::SchmittTrigger runTrigger;
 	bool playing = true;
 	bool limiter = true;
+	int displayStyle = orbdisplay::COLORS;  // the display's colors (src/DisplayStyle.hpp)
 
 	// for the display
 	float turnShown = 0.f;
@@ -183,6 +185,7 @@ struct OrbVinylModule : Module, orbtheme::Themed {
 	json_t* dataToJson() override {
 		json_t* root = json_object();
 		json_object_set_new(root, "limiter", json_boolean(limiter));
+		json_object_set_new(root, "display", json_integer(displayStyle));
 		themeToJson(root);
 		return root;
 	}
@@ -190,6 +193,8 @@ struct OrbVinylModule : Module, orbtheme::Themed {
 	void dataFromJson(json_t* root) override {
 		if (json_t* l = json_object_get(root, "limiter"))
 			limiter = json_is_true(l);
+		if (json_t* d = json_object_get(root, "display"))
+			displayStyle = clamp((int) json_integer_value(d), 0, orbdisplay::STYLES - 1);
 		themeFromJson(root);
 	}
 };
@@ -231,8 +236,20 @@ struct VinylDisplay : TransparentWidget {
 		bool rpm45 = module && module->params[OrbVinylModule::RPM_PARAM].getValue() > 0.5f;
 		float turn = module ? module->turnShown : 0.1f;
 		int cart = module ? module->cartShown : 0;
-		NVGcolor dim = nvgRGB(0x60, 0x48, 0x30);
-		NVGcolor fg = on ? ORANGE : dim;
+		// the display style (context menu): the module's orange, or one color in shades
+#ifdef ORB_SCREENSHOT_DISPLAY
+		int style = module ? module->displayStyle : ORB_SCREENSHOT_DISPLAY;
+#else
+		int style = module ? module->displayStyle : orbdisplay::COLORS;
+#endif
+		bool mono = orbdisplay::mono(style);
+		NVGcolor dim = mono ? orbdisplay::hue(style, 0.35f) : nvgRGB(0x60, 0x48, 0x30);
+		NVGcolor fg = !on ? dim : mono ? orbdisplay::hue(style, 1.f) : ORANGE;
+		NVGcolor groove = mono ? orbdisplay::hue(style, 1.f) : ORANGE;
+		groove.a = (on ? 0x38 : 0x18) / 255.f;
+		NVGcolor arm = mono ? orbdisplay::hue(style, on ? 0.8f : 0.3f)
+			: on ? nvgRGB(0xc8, 0xc8, 0xcc) : nvgRGB(0x50, 0x50, 0x54);
+		orbdisplay::glassScreen(vg, style, SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H);
 
 		// the record
 		float cx = mm2px(SCREEN_X + 10.f), cy = mm2px(SCREEN_Y + SCREEN_H / 2);
@@ -245,7 +262,7 @@ struct VinylDisplay : TransparentWidget {
 		for (int i = 0; i < 6; i++) {
 			nvgBeginPath(vg);
 			nvgCircle(vg, cx, cy, rad * (0.48f + 0.09f * i));
-			nvgStrokeColor(vg, nvgRGBA(0xf2, 0x8a, 0x2e, on ? 0x38 : 0x18));
+			nvgStrokeColor(vg, groove);
 			nvgStroke(vg);
 		}
 		// the label, with a mark that turns
@@ -270,13 +287,13 @@ struct VinylDisplay : TransparentWidget {
 		nvgMoveTo(vg, px, py);
 		nvgLineTo(vg, mm2px(SCREEN_X + 19.5f), mm2px(SCREEN_Y + 13.f));
 		nvgLineTo(vg, cx + rad * 0.62f, cy + rad * 0.5f);
-		nvgStrokeColor(vg, on ? nvgRGB(0xc8, 0xc8, 0xcc) : nvgRGB(0x50, 0x50, 0x54));
+		nvgStrokeColor(vg, arm);
 		nvgStrokeWidth(vg, 1.4f);
 		nvgLineCap(vg, NVG_ROUND);
 		nvgStroke(vg);
 		nvgBeginPath(vg);
 		nvgCircle(vg, px, py, 2.2f);
-		nvgFillColor(vg, on ? nvgRGB(0xc8, 0xc8, 0xcc) : nvgRGB(0x50, 0x50, 0x54));
+		nvgFillColor(vg, arm);
 		nvgFill(vg);
 
 		// the cartridge and the speed
@@ -405,8 +422,10 @@ struct OrbVinylWidget : ModuleWidget {
 		OrbVinylModule* module = getModule<OrbVinylModule>();
 		menu->addChild(new MenuSeparator);
 		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
-		menu->addChild(createIndexPtrSubmenuItem("Trim", orbtheme::trimNames(), &module->trim));
+		menu->addChild(orbtheme::trimMenuItem(&module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Background", orbtheme::backgroundNames(), &module->grain));
+		menu->addChild(createIndexPtrSubmenuItem("Display", orbdisplay::names("Default (orange)"),
+			&module->displayStyle));
 		menu->addChild(createBoolPtrMenuItem("Output soft limiter (untouched below 8 V, ceiling 10 V)", "",
 			&module->limiter));
 	}

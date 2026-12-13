@@ -128,6 +128,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		LEN_INPUT,
 		ENUMS(RAND_CV_INPUT, 8),  // NOTES, ACCENT, SLIDE, S.REST, LOW, HIGH, ROOT, SCALE
 		SHUFFLE_INPUT,
+		TUNE_INPUT,  // last: the patches' input ids stay
 		INPUTS_LEN
 	};
 	enum OutputId { OUT_OUTPUT, SEQ_GATE_OUTPUT, SEQ_VOCT_OUTPUT, SEQ_ACC_OUTPUT, OUTPUTS_LEN };
@@ -165,6 +166,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 	int patternKey = 0;
 	int cvOffset = 0;
 	int displayStyle = orbdisplay::COLORS;  // the step editor's colors (src/DisplayStyle.hpp)
+	int keypadStyle = 0;  // the pattern keys: 0 classic keycaps, 1 display (the step editor's colors)
 
 	// what the last note-on played, for the lights and the SEQ outputs
 	int lastSemitone = ORB_BASS_SEMITONE_C4;
@@ -189,6 +191,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		configSwitch(MODE_PARAM, 0.f, 1.f, 0.f, "Mode",
 			{"Gate (GATE, V/OCT, ACC, SLIDE inputs)", "Sequencer (CLOCK, RESET)"});
 
+		configInput(TUNE_INPUT, "Tune CV (±10 V = ±127)");
 		configInput(CUTOFF_INPUT, "Cutoff CV (±10 V = ±127)");
 		configInput(RESO_INPUT, "Resonance CV (±10 V = ±127)");
 		configInput(ENVMOD_INPUT, "Env mod CV (±10 V = ±127)");
@@ -289,7 +292,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 	}
 
 	void applyParams() {
-		orb_bass_set_param(voice, ORB_BASS_TUNE, controlValue(TUNE_PARAM, -1));
+		orb_bass_set_param(voice, ORB_BASS_TUNE, controlValue(TUNE_PARAM, TUNE_INPUT));
 		orb_bass_set_param(voice, ORB_BASS_CUTOFF, controlValue(CUTOFF_PARAM, CUTOFF_INPUT));
 		orb_bass_set_param(voice, ORB_BASS_RESONANCE, controlValue(RESO_PARAM, RESO_INPUT));
 		orb_bass_set_param(voice, ORB_BASS_ENVMOD, controlValue(ENVMOD_PARAM, ENVMOD_INPUT));
@@ -516,6 +519,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		json_object_set_new(root, "minGate", json_boolean(minGate));
 		json_object_set_new(root, "limiter", json_boolean(limiter));
 		json_object_set_new(root, "display", json_integer(displayStyle));
+		json_object_set_new(root, "keypad", json_integer(keypadStyle));
 		themeToJson(root);
 		json_t* pats = json_array();
 		for (int p = 0; p < orbseq::PATTERNS; p++) {
@@ -582,6 +586,8 @@ struct OrbBassModule : Module, orbtheme::Themed {
 			limiter = json_is_true(l);
 		if (json_t* d = json_object_get(root, "display"))
 			displayStyle = clamp((int) json_integer_value(d), 0, orbdisplay::STYLES - 1);
+		if (json_t* k = json_object_get(root, "keypad"))
+			keypadStyle = clamp((int) json_integer_value(k), 0, 1);
 		themeFromJson(root);
 		if (json_t* m = json_object_get(root, "minGate"))
 			minGate = json_is_true(m);
@@ -609,9 +615,12 @@ const float BANK_Y = 41.f;
 const float KEY_Y[2] = {20.f, 30.f};
 const float FUNC_Y = 55.f;
 const float PAD_TOP = 13.2f, PAD_BOTTOM = 61.8f, PAD_LEFT = 62.9f, PAD_RIGHT = 99.42f;
+// the keys' wells in the panel (res/OrbBass.svg): x, y, w, h of the numbers and banks, of SHUF/CLR
+const float WELLS[2][4] = {{62.9f, 14.5f, 36.52f, 32.2f}, {62.9f, 49.4f, 36.52f, 11.2f}};
 const float PATCV_Y = 80.5f;
 const float PATCV_X = 72.f, PATSW_X = 89.f;  // the CV and its scale switch
 const float CLIP_Y = 103.f;  // COPY and PASTE under them
+const float OUT_Y = 117.f, OUT_X = 88.f;  // the audio output under them, its label left of it
 // the sequencer, right of the keypad
 const float SEQ_DX = 40.64f;  // the keypad's width: everything right of it moved by it
 const float TOP_ROW = 13.f;
@@ -935,6 +944,8 @@ struct StepEditor : OpaqueWidget {
 // and CLR under those. Pressing a bank keeps the pattern's number. The selected pattern's key is lit red; a red bar under a key marks the
 // pattern still playing until the selected one takes over at the end of the bar. Drawn in
 // panel millimetres; the keys keep their own colors on every panel, in their dark wells.
+// In the display style (context menu) the keys are flat cells in the step editor's colors, the
+// wells its glass.
 struct PatternKeypad : OpaqueWidget {
 	OrbBassModule* module = nullptr;
 	int pressed = -1;  // the key under the mouse button, for its pushed-in look (see keyPos)
@@ -1019,6 +1030,56 @@ struct PatternKeypad : OpaqueWidget {
 		nvgGlobalCompositeOperation(vg, NVG_SOURCE_OVER);
 	}
 
+	// The display style's colors: the step editor's own (dark cells, orange), or its one color.
+	struct Screen {
+		int style;
+		NVGcolor cell, cellText, lit, litText, playing;
+	};
+
+	Screen screen() const {
+#ifdef ORB_SCREENSHOT_DISPLAY
+		int style = module ? module->displayStyle : ORB_SCREENSHOT_DISPLAY;
+#else
+		int style = module ? module->displayStyle : orbdisplay::COLORS;
+#endif
+		if (!orbdisplay::mono(style))
+			return {style, nvgRGB(0x30, 0x32, 0x3a), nvgRGB(0x90, 0x90, 0x90), ORANGE, nvgRGB(0x10, 0x10, 0x10),
+				nvgRGB(0xff, 0xc0, 0x70)};
+		auto hue = [&](float shade) { return orbdisplay::hue(style, shade); };
+		return {style, hue(0.17f), hue(0.6f), hue(1.f), nvgRGB(0x10, 0x10, 0x10),
+			nvgLerpRGBA(hue(1.f), nvgRGB(0xff, 0xff, 0xff), 0.4f)};
+	}
+
+	// a key as a flat cell of the display, its halo when lit
+	static void cell(NVGcontext* vg, const Screen& s, Vec c, bool lit, bool down) {
+		using namespace layout;
+		float h = KEY / 2 - 0.3f;
+		if (lit) {
+			float bloom = settings::haloBrightness;
+			if (bloom > 0.f) {
+				float g = 0.6f + 3.f * bloom;
+				nvgBeginPath(vg);
+				nvgRect(vg, mm2px(c.x - h - g), mm2px(c.y - h - g), mm2px(2 * h + 2 * g), mm2px(2 * h + 2 * g));
+				NVGcolor inner = s.lit;
+				inner.a = std::min(1.f, 1.8f * bloom);
+				NVGcolor outer = s.lit;
+				outer.a = 0.f;
+				nvgFillPaint(vg, nvgBoxGradient(vg, mm2px(c.x - h), mm2px(c.y - h), mm2px(2 * h), mm2px(2 * h),
+					mm2px(0.6f), mm2px(2 * g), inner, outer));
+				nvgGlobalCompositeBlendFunc(vg, NVG_ONE_MINUS_DST_COLOR, NVG_ONE);
+				nvgFill(vg);
+				nvgGlobalCompositeOperation(vg, NVG_SOURCE_OVER);
+			}
+		}
+		NVGcolor f = lit ? s.lit : s.cell;
+		if (down)
+			f = nvgLerpRGBA(f, nvgRGB(0xff, 0xff, 0xff), 0.15f);
+		nvgBeginPath(vg);
+		nvgRoundedRect(vg, mm2px(c.x - h), mm2px(c.y - h), mm2px(2 * h), mm2px(2 * h), mm2px(0.6f));
+		nvgFillColor(vg, f);
+		nvgFill(vg);
+	}
+
 	static void ink(NVGcontext* vg, Vec c, bool lit, float size, const char* s) {
 		nvgFontSize(vg, size);
 		nvgFillColor(vg, lit ? nvgRGB(0xa8, 0x25, 0x1b) : nvgRGB(0x3c, 0x40, 0x46));
@@ -1048,6 +1109,13 @@ struct PatternKeypad : OpaqueWidget {
 		int pending = module ? module->seq.pending : 0;
 		int current = module ? module->seq.current : 0;
 		bool shuffle = module && module->seq.patterns[pending].shuffle;
+		bool flat = module && module->keypadStyle == 1;
+		Screen scr = screen();
+		if (flat && !lit) {
+			// the wells as the display's glass (a one-color style's tint, with its scan lines)
+			for (const float* w : layout::WELLS)
+				orbdisplay::glassScreen(vg, scr.style, w[0], w[1], w[2], w[3]);
+		}
 		char num[4];
 		for (int k = 0; k < KEYS; k++) {
 			Vec c = keyPos(k);
@@ -1057,21 +1125,29 @@ struct PatternKeypad : OpaqueWidget {
 			bool down = k == pressed;
 			if (on != lit)
 				continue;
+			const char* label = num;
+			float size = 11.f;
+			if (k < BANK_KEY)
+				snprintf(num, sizeof(num), "%d", k + 1);
+			else if (k < SHUF_KEY) {
+				snprintf(num, sizeof(num), "%c", 'A' + k - BANK_KEY);
+				size = 10.f;
+			}
+			else {
+				label = k == SHUF_KEY ? "SHUF" : "CLR";
+				size = 6.5f;
+			}
+			if (flat) {
+				cell(vg, scr, c, on, down);
+				nvgFontSize(vg, size);
+				nvgFillColor(vg, on ? scr.litText : scr.cellText);
+				nvgText(vg, mm2px(c.x), mm2px(c.y + 0.3f), label, nullptr);
+				continue;
+			}
 			if (lit)
 				glow(vg, c);
 			keycap(vg, c, on, down);
-			Vec t = c + Vec(0, down ? 0.25f : 0.f);
-			if (k < BANK_KEY) {
-				snprintf(num, sizeof(num), "%d", k + 1);
-				ink(vg, t, on, 11.f, num);
-			}
-			else if (k < SHUF_KEY) {
-				snprintf(num, sizeof(num), "%c", 'A' + k - BANK_KEY);
-				ink(vg, t, on, 10.f, num);
-			}
-			else {
-				ink(vg, t, on, 6.5f, k == SHUF_KEY ? "SHUF" : "CLR");
-			}
+			ink(vg, c + Vec(0, down ? 0.25f : 0.f), on, size, label);
 		}
 		// the pattern still playing, when another is selected
 		// (on its number key in the same bank, else on its bank's key)
@@ -1080,7 +1156,7 @@ struct PatternKeypad : OpaqueWidget {
 			Vec c = keyPos(sameBank ? current % orbseq::PER_BANK : BANK_KEY + current / orbseq::PER_BANK);
 			float h = layout::KEY / 2;
 			StepEditor::led(vg, c.x - h + 1.2f, c.y + h - 1.6f, layout::KEY - 2.4f, 0.9f,
-				nvgRGB(0xff, 0x3b, 0x2d));
+				flat ? scr.playing : nvgRGB(0xff, 0x3b, 0x2d));
 		}
 		nvgRestore(vg);
 	}
@@ -1334,19 +1410,21 @@ struct OrbBassWidget : ModuleWidget {
 		labels->add(41.f, SWITCH_ROW - 6.5f, "VINTAGE", 7.f);
 		labels->add(41.f, SWITCH_ROW + 6.5f, "2.0", 7.f);
 
-		const int cvs[5] = {OrbBassModule::CUTOFF_INPUT, OrbBassModule::RESO_INPUT,
-			OrbBassModule::ENVMOD_INPUT, OrbBassModule::DECAY_INPUT, OrbBassModule::ACCENT_INPUT};
-		const char* cvNames[5] = {"CUT", "RESO", "ENV", "DEC", "ACC"};
-		for (int i = 0; i < 5; i++) {
+		// the CVs in the knobs' order: TUNE, CUTOFF, RESO above, ENV MOD, DECAY, ACCENT below
+		const int cvs[6] = {OrbBassModule::TUNE_INPUT, OrbBassModule::CUTOFF_INPUT,
+			OrbBassModule::RESO_INPUT, OrbBassModule::ENVMOD_INPUT, OrbBassModule::DECAY_INPUT,
+			OrbBassModule::ACCENT_INPUT};
+		const char* cvNames[6] = {"TUNE", "CUT", "RESO", "ENV", "DEC", "ACC"};
+		for (int i = 0; i < 6; i++) {
 			float x = COL3[i % 3];
 			float y = i < 3 ? CV_ROW1 : CV_ROW2;
 			addInput(createInputCentered<PJ301MPort>(mm2px(Vec(x, y)), module, cvs[i]));
 			labels->add(x, y - 6.f, cvNames[i], 7.f);
 		}
 
-		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(COL3[2], CV_ROW2)), module,
+		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(OUT_X, OUT_Y)), module,
 			OrbBassModule::OUT_OUTPUT));
-		labels->add(COL3[2], CV_ROW2 - 6.f, "OUT", 7.f, true);
+		labels->add(OUT_X - 14.f, OUT_Y, "OUT", 7.f, true);
 
 		const int gates[4] = {OrbBassModule::GATE_INPUT, OrbBassModule::VOCT_INPUT,
 			OrbBassModule::ACC_INPUT, OrbBassModule::SLIDE_INPUT};
@@ -1427,10 +1505,12 @@ struct OrbBassWidget : ModuleWidget {
 		OrbBassModule* module = getModule<OrbBassModule>();
 		menu->addChild(new MenuSeparator);
 		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
-		menu->addChild(createIndexPtrSubmenuItem("Trim", orbtheme::trimNames(), &module->trim));
+		menu->addChild(orbtheme::trimMenuItem(&module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Background", orbtheme::backgroundNames(), &module->grain));
 		menu->addChild(createIndexPtrSubmenuItem("Display (step editor)", orbdisplay::names("Default (the editor's colors)"),
 			&module->displayStyle));
+		menu->addChild(createIndexPtrSubmenuItem("Pattern keys",
+			{"Classic (keycaps)", "Display (the step editor's colors)"}, &module->keypadStyle));
 		menu->addChild(createIndexPtrSubmenuItem("Clock pulses per step",
 			{"1 (16ths)", "2", "3", "4 (16 PPQN)", "6 (24 PPQN)", "12 (48 PPQN)"}, &module->pulsesIndex));
 		menu->addChild(createBoolPtrMenuItem("Output soft limiter (untouched below 8 V, ceiling 10 V)", "",

@@ -1,6 +1,7 @@
-// The display styles of the ORB modules' screens (ORB Walk's display, ORB Bass's step editor),
-// chosen in the context menu: the module's own colors, or one color in shades, as an old
-// green phosphor screen, a CD player's red readout or a stereo's blue one.
+// The display styles of the ORB modules' screens (ORB Walk's display, ORB Bass's step editor,
+// ORB PCF's, ORB Vinyl's and ORB BCSH's), chosen in the context menu: the module's own colors,
+// or one color in shades, as an old green phosphor screen, a CD player's red readout or a
+// stereo's blue one.
 #pragma once
 
 #include "plugin.hpp"
@@ -36,6 +37,25 @@ inline NVGcolor glass(int style) {
 		case BLUE: return nvgRGB(0x02, 0x08, 0x16);
 		default: return nvgRGB(0x14, 0x15, 0x18);
 	}
+}
+
+// A one-color style's screen: the tinted glass over the panel's window (in mm), with faint scan
+// lines; nothing for the default style.
+inline void glassScreen(NVGcontext* vg, int style, float x, float y, float w, float h) {
+	if (!mono(style))
+		return;
+	nvgBeginPath(vg);
+	nvgRoundedRect(vg, mm2px(x), mm2px(y), mm2px(w), mm2px(h), mm2px(1.f));
+	nvgFillColor(vg, glass(style));
+	nvgFill(vg);
+	nvgBeginPath(vg);
+	for (float ly = y + 0.5f; ly < y + h; ly += 0.6f) {
+		nvgMoveTo(vg, mm2px(x + 0.5f), mm2px(ly));
+		nvgLineTo(vg, mm2px(x + w - 0.5f), mm2px(ly));
+	}
+	nvgStrokeColor(vg, nvgRGBA(0, 0, 0, 0x50));
+	nvgStrokeWidth(vg, 0.6f);
+	nvgStroke(vg);
 }
 
 }  // namespace orbdisplay

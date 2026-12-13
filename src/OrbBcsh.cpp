@@ -7,6 +7,7 @@
 // converted by Rack's resampler (src/StereoBlocks.hpp); controls are read once per block.
 
 #include "plugin.hpp"
+#include "DisplayStyle.hpp"
 #include "Limiter.hpp"
 #include "StereoBlocks.hpp"
 #include "Theme.hpp"
@@ -53,6 +54,7 @@ struct OrbBcshModule : Module, orbtheme::Themed {
 	OrbBcsh* bcsh = nullptr;
 	orbblocks::StereoBlocks blocks;
 	bool limiter = true;
+	int displayStyle = orbdisplay::COLORS;  // the display's colors (src/DisplayStyle.hpp)
 
 	// for the display
 	int modeShown = 0;
@@ -145,6 +147,7 @@ struct OrbBcshModule : Module, orbtheme::Themed {
 	json_t* dataToJson() override {
 		json_t* root = json_object();
 		json_object_set_new(root, "limiter", json_boolean(limiter));
+		json_object_set_new(root, "display", json_integer(displayStyle));
 		themeToJson(root);
 		return root;
 	}
@@ -152,6 +155,8 @@ struct OrbBcshModule : Module, orbtheme::Themed {
 	void dataFromJson(json_t* root) override {
 		if (json_t* l = json_object_get(root, "limiter"))
 			limiter = json_is_true(l);
+		if (json_t* d = json_object_get(root, "display"))
+			displayStyle = clamp((int) json_integer_value(d), 0, orbdisplay::STYLES - 1);
 		themeFromJson(root);
 	}
 };
@@ -193,9 +198,18 @@ struct BcshDisplay : TransparentWidget {
 		float rate = module ? module->rateShown : 0.35f;
 		float bitsF = module ? module->bitsShown : 8.f;
 		float peak = module ? module->peakShown : 0.f;
-		NVGcolor dim = nvgRGB(0x60, 0x48, 0x30);
-		NVGcolor fg = on ? ORANGE : dim;
+		// the display style (context menu): the module's orange, or one color in shades
+#ifdef ORB_SCREENSHOT_DISPLAY
+		int style = module ? module->displayStyle : ORB_SCREENSHOT_DISPLAY;
+#else
+		int style = module ? module->displayStyle : orbdisplay::COLORS;
+#endif
+		bool mono = orbdisplay::mono(style);
+		NVGcolor dim = mono ? orbdisplay::hue(style, 0.35f) : nvgRGB(0x60, 0x48, 0x30);
+		NVGcolor fg = !on ? dim : mono ? orbdisplay::hue(style, 1.f) : ORANGE;
+		NVGcolor peakBg = mono ? orbdisplay::hue(style, 0.15f) : nvgRGB(0x30, 0x24, 0x1a);
 		float hz = RATE_MAX_HZ * std::pow(RATE_MIN_HZ / RATE_MAX_HZ, rate);
+		orbdisplay::glassScreen(vg, style, SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H);
 
 		nvgFontFaceId(vg, font->handle);
 		nvgFontSize(vg, 8.f);
@@ -244,7 +258,7 @@ struct BcshDisplay : TransparentWidget {
 		float pw = w * clamp(peak, 0.f, 1.f);
 		nvgBeginPath(vg);
 		nvgRect(vg, mm2px(x0), mm2px(bottom + 1.5f), mm2px(w), mm2px(1.2f));
-		nvgFillColor(vg, nvgRGB(0x30, 0x24, 0x1a));
+		nvgFillColor(vg, peakBg);
 		nvgFill(vg);
 		nvgBeginPath(vg);
 		nvgRect(vg, mm2px(x0), mm2px(bottom + 1.5f), mm2px(pw), mm2px(1.2f));
@@ -351,8 +365,10 @@ struct OrbBcshWidget : ModuleWidget {
 		OrbBcshModule* module = getModule<OrbBcshModule>();
 		menu->addChild(new MenuSeparator);
 		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
-		menu->addChild(createIndexPtrSubmenuItem("Trim", orbtheme::trimNames(), &module->trim));
+		menu->addChild(orbtheme::trimMenuItem(&module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Background", orbtheme::backgroundNames(), &module->grain));
+		menu->addChild(createIndexPtrSubmenuItem("Display", orbdisplay::names("Default (orange)"),
+			&module->displayStyle));
 		menu->addChild(createBoolPtrMenuItem("Output soft limiter (untouched below 8 V, ceiling 10 V)", "",
 			&module->limiter));
 	}

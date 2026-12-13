@@ -8,6 +8,7 @@
 // input and output converted with Rack's Speex resampler; controls are read once per block.
 
 #include "plugin.hpp"
+#include "DisplayStyle.hpp"
 #include "Limiter.hpp"
 #include "Theme.hpp"
 
@@ -96,6 +97,7 @@ struct OrbPcfModule : Module, orbtheme::Themed {
 	double freeTicks = 0.0;   // the position without a clock
 	int pulsesIndex = 0;
 	bool limiter = true;
+	int displayStyle = orbdisplay::COLORS;  // the display's colors (src/DisplayStyle.hpp)
 
 	// for the display
 	int waveShown = 24;
@@ -296,6 +298,7 @@ struct OrbPcfModule : Module, orbtheme::Themed {
 		json_t* root = json_object();
 		json_object_set_new(root, "pulsesPerStep", json_real(PULSES_PER_STEP[pulsesIndex]));
 		json_object_set_new(root, "limiter", json_boolean(limiter));
+		json_object_set_new(root, "display", json_integer(displayStyle));
 		themeToJson(root);
 		return root;
 	}
@@ -309,6 +312,8 @@ struct OrbPcfModule : Module, orbtheme::Themed {
 		}
 		if (json_t* l = json_object_get(root, "limiter"))
 			limiter = json_is_true(l);
+		if (json_t* d = json_object_get(root, "display"))
+			displayStyle = clamp((int) json_integer_value(d), 0, orbdisplay::STYLES - 1);
 		themeFromJson(root);
 	}
 };
@@ -354,6 +359,24 @@ struct PcfDisplay : TransparentWidget {
 		int tpStep = res == 32 ? 24 : res == 16 ? 48 : 96;
 		int step = (tick / tpStep) % len;
 
+		// the display style (context menu): the module's orange, or one color in shades
+#ifdef ORB_SCREENSHOT_DISPLAY
+		int style = module ? module->displayStyle : ORB_SCREENSHOT_DISPLAY;
+#else
+		int style = module ? module->displayStyle : orbdisplay::COLORS;
+#endif
+		bool mono = orbdisplay::mono(style);
+		auto hue = [&](float shade) { return orbdisplay::hue(style, shade); };
+		const NVGcolor ORANGE = mono ? hue(1.f) : ::ORANGE;
+		const NVGcolor DIM = mono ? hue(0.35f) : nvgRGB(0x60, 0x48, 0x30);
+		const NVGcolor PLAYING = mono ? nvgLerpRGBA(hue(1.f), nvgRGB(0xff, 0xff, 0xff), 0.4f)
+			: nvgRGB(0xff, 0xd0, 0x90);
+		NVGcolor rest = mono ? hue(0.45f) : nvgRGB(0x80, 0x60, 0x40);
+		rest.a = 0x60 / 255.f;
+		const NVGcolor ENV_BG = mono ? hue(0.15f) : nvgRGB(0x30, 0x24, 0x1a);
+
+		orbdisplay::glassScreen(vg, style, SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H);
+
 		nvgFontFaceId(vg, font->handle);
 		nvgFontSize(vg, 8.f);
 		nvgFillColor(vg, ORANGE);
@@ -373,9 +396,9 @@ struct PcfDisplay : TransparentWidget {
 			int v = orbpcf::velocity(wave, i);
 			float h = (bottom - top) * std::max(v, 4) / 127.f;
 			float x = x0 + i * cw + 0.2f;
-			NVGcolor c = !on ? nvgRGB(0x60, 0x48, 0x30) : i == step ? nvgRGB(0xff, 0xd0, 0x90) : ORANGE;
+			NVGcolor c = !on ? DIM : i == step ? PLAYING : ORANGE;
 			if (v == 0)
-				c = nvgRGBA(0x80, 0x60, 0x40, 0x60);
+				c = rest;
 			nvgBeginPath(vg);
 			nvgRect(vg, mm2px(x), mm2px(bottom - h), mm2px(cw - 0.4f), mm2px(h));
 			if (v & 1) {
@@ -392,11 +415,11 @@ struct PcfDisplay : TransparentWidget {
 		float ew = w * clamp(env / 511.f, 0.f, 1.f);
 		nvgBeginPath(vg);
 		nvgRect(vg, mm2px(x0), mm2px(bottom + 1.5f), mm2px(w), mm2px(1.2f));
-		nvgFillColor(vg, nvgRGB(0x30, 0x24, 0x1a));
+		nvgFillColor(vg, ENV_BG);
 		nvgFill(vg);
 		nvgBeginPath(vg);
 		nvgRect(vg, mm2px(x0), mm2px(bottom + 1.5f), mm2px(ew), mm2px(1.2f));
-		nvgFillColor(vg, on ? ORANGE : nvgRGB(0x60, 0x48, 0x30));
+		nvgFillColor(vg, on ? ORANGE : DIM);
 		nvgFill(vg);
 	}
 };
@@ -509,8 +532,10 @@ struct OrbPcfWidget : ModuleWidget {
 		OrbPcfModule* module = getModule<OrbPcfModule>();
 		menu->addChild(new MenuSeparator);
 		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
-		menu->addChild(createIndexPtrSubmenuItem("Trim", orbtheme::trimNames(), &module->trim));
+		menu->addChild(orbtheme::trimMenuItem(&module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Background", orbtheme::backgroundNames(), &module->grain));
+		menu->addChild(createIndexPtrSubmenuItem("Display", orbdisplay::names("Default (orange)"),
+			&module->displayStyle));
 		menu->addChild(createIndexPtrSubmenuItem("Clock pulses per step",
 			{"1 (16ths)", "2", "3", "4 (16 PPQN)", "6 (24 PPQN)", "12 (48 PPQN)", "1/4 (one per beat)"},
 			&module->pulsesIndex));

@@ -229,9 +229,9 @@ const float FX[2] = {121.5f, 140.5f};
 const float FX_MID = 131.f;
 const float SEND_ROW = 23.5f;
 const float PAN_ROW = 40.f;
-const float LEVEL_ROW = 59.f;
+const float LEVEL_ROW = 59.5f;
 const float BUTTON_ROW = 72.f;
-const float CV_ROW1 = 87.5f;
+const float CV_ROW1 = 88.f;
 const float CV_ROW2 = 100.f;
 const float IO_ROW = 116.f;
 // the distortion's and the compressor's knobs, each with its CV below it
@@ -241,6 +241,8 @@ const float PLACE_ROW = 102.f;
 const float LABEL_SIZE = 7.f;
 const float JACK_LABEL_DY = 5.5f;
 const float KNOB_LABEL_DY = 7.f;
+// the big knobs' labels: a little smaller, clear of the plate's top edge and of the ticks
+const float LEVEL_LABEL_DY = 8.9f, LEVEL_LABEL_SIZE = 6.5f;
 // the compressor place's readout (its frame is panel), right of its knob
 const float READOUT_X = 130.f, READOUT_W = 17.f;
 // the meters: 8 segments upwards from their bottom edge
@@ -416,7 +418,7 @@ struct OrbMixWidget : ModuleWidget {
 			smallKnob(xs, SEND_ROW, M::SEND_PARAM + i, "SEND");
 			smallKnob(xs, PAN_ROW, M::PAN_PARAM + i, "PAN");
 			addParam(createParamCentered<orbtheme::Knob>(mm2px(Vec(x, LEVEL_ROW)), module, M::LEVEL_PARAM + i));
-			labels->add(x, LEVEL_ROW - 8.8f, "LEVEL");
+			labels->add(x, LEVEL_ROW - LEVEL_LABEL_DY, "LEVEL", LEVEL_LABEL_SIZE);
 			addParam(createLightParamCentered<VCVLightBezelLatch<TMuteLight<>>>(
 				mm2px(Vec(x - BUTTON_DX, BUTTON_ROW)), module, M::MUTE_PARAM + i, M::MUTE_LIGHT + i));
 			labels->add(x - BUTTON_DX, BUTTON_ROW + 5.3f, "MUTE", 5.f);
@@ -433,7 +435,7 @@ struct OrbMixWidget : ModuleWidget {
 		input(MX[0], PAN_ROW, M::RETURN_L_INPUT, "RET L", KNOB_LABEL_DY);
 		input(MX[2], PAN_ROW, M::RETURN_R_INPUT, "RET R", KNOB_LABEL_DY);
 		addParam(createParamCentered<orbtheme::Knob>(mm2px(Vec(MX[1], LEVEL_ROW)), module, M::MASTER_PARAM));
-		labels->add(MX[1], LEVEL_ROW - 8.8f, "MASTER", LABEL_SIZE, true);
+		labels->add(MX[1], LEVEL_ROW - LEVEL_LABEL_DY, "MASTER", LEVEL_LABEL_SIZE, true);
 		labels->add(MX[0] - 1.2f, MASTER_METER_BOTTOM + 2.5f, "L", 6.f);
 		labels->add(MX[2] + 1.2f, MASTER_METER_BOTTOM + 2.5f, "R", 6.f);
 		input(MX[1], CV_ROW1, M::MASTER_INPUT, "MASTER");
@@ -473,7 +475,7 @@ struct OrbMixWidget : ModuleWidget {
 		OrbMixModule* module = getModule<OrbMixModule>();
 		menu->addChild(new MenuSeparator);
 		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
-		menu->addChild(createIndexPtrSubmenuItem("Trim", orbtheme::trimNames(), &module->trim));
+		menu->addChild(orbtheme::trimMenuItem(&module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Background", orbtheme::backgroundNames(), &module->grain));
 		menu->addChild(createIndexSubmenuItem("Delay send",
 			{"ReBirth 2.0: level x send, before the pan", "Vintage: after the pan (the two sides' mean)"},

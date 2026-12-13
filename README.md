@@ -34,9 +34,11 @@ Each module has its own panel, chosen with a right click (**Panel** in the conte
   L notch at the bar's top end marks the value).
 
 **Trim** in the same menu sets the strips along the top and bottom edges and the warm plates
-(the outputs, the CV input, the random section, the rows of jacks): orange, or one of
-OpenRB-338's woods (original, oak, walnut, cherry, ebony). New modules start with the original
-wood; patches saved before keep the orange.
+(the outputs, the CV input, the random section, the rows of jacks): orange, a flat color (red,
+yellow, green, teal, blue, purple, pink, silver, black: the strips in it, the plates tinted by
+it, as the orange ones are), or one of OpenRB-338's woods (original, oak, walnut, cherry,
+ebony); the menu lists the colors first and the woods under them. New modules start with the
+original wood; patches saved before keep the orange.
 
 **Background** sets the panel's background: plain, or the grain of OpenRB-338's rack panels
 (only the background, under the plates), on the panel's own color or on OpenRB-338's blue.
@@ -57,8 +59,9 @@ after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx.svg` ...).
 - TUNE, CUTOFF, RESO, ENV MOD, DECAY, ACCENT (0..127), SAW/SQR waveform.
 - Sound model: **2.0** (controls once per block, ramped filter coefficients) or **Vintage**
   (controls every 4 samples).
-- CV inputs for cutoff, resonance, env mod, decay and accent level (±10 V = ±127).
-- OUT: audio. The voice's full scale is 5 V; a soft limiter leaves the signal untouched up to
+- CV inputs for tune, cutoff, resonance, env mod, decay and accent level (±10 V = ±127), in
+  the knobs' order.
+- OUT (under COPY and PASTE): audio. The voice's full scale is 5 V; a soft limiter leaves the signal untouched up to
   8 V and keeps it within ±10 V (it can be turned off in the context menu).
 
 **Two ways to play it** (GATE/SEQ switch)
@@ -90,6 +93,8 @@ after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx.svg` ...).
   turn it into a rest. A rest with SLIDE (a "slide rest", gray) holds the previous note.
 - The lit steps glow in a dark room and follow Rack's light bloom. **Display (step editor)** in the
   context menu colors the editor: its own colors, or ORB Walk's retro green, red or blue.
+  **Pattern keys** in the context menu: the classic keycaps, or flat keys in the editor's colors
+  (its display style).
 - STEP inputs (16, under the grid's columns, odd steps in the upper row): while patched, each sets
   its step in the playing pattern, on above 0 V and off at 0 V or below. The selector beside them
   says what they set, click a row: **GATE** (the step plays or rests), **UP**, **DOWN** (an octave;
@@ -184,7 +189,8 @@ the TEMPO knob while nothing is patched to CLOCK. A pattern has 1 to 32 steps of
 - **FREQ**, **RESO**, **AMOUNT** (how far a step opens the filter) and **DECAY** (0..127), each
   with a CV (±10 V = ±127).
 - The display shows the wave, its length and resolution, its steps (hollow: a slow attack) with
-  the playing one lit, and the envelope under them.
+  the playing one lit, and the envelope under them. **Display** in the context menu colors it: orange, or
+  ORB Walk's retro green, red or blue.
 - IN: 5 V is the filter's full scale. OUT has the same soft limiter as the other modules. It runs
   in 64-sample blocks at 44.1 kHz like ORB FX, with the same few ms of latency.
 
@@ -205,6 +211,8 @@ turntable.
   record turns only while it is high; its noise and its wow fade in and out over about 150 ms.
 - The noise comes from a generator with a fixed seed, as in the original (two runs of the same
   patch are equal); switching the unit on starts it again.
+- **Display** in the context menu colors the screen (the record, the arm, the cartridge and the
+  speed): orange, or ORB Walk's retro green, red or blue.
 - IN R is normalled to IN L; with OUT R unpatched, OUT L carries the mono mix. 5 V is full scale;
   the outputs have the same soft limiter as the other modules. It runs in 64-sample blocks at
   44.1 kHz with the same resampling as ORB FX, plus the unit's own delay of 192 samples (4.4 ms),
@@ -223,7 +231,8 @@ Stereo in, stereo out: OpenRB-F38's F38-BCSH bitcrusher.
   smoothly between whole ones), **MIX** and **LEVEL** (-24 to +6 dB), each with a CV
   (±10 V: the whole rate range, ±15 bits, ±100 %, ±30 dB).
 - The display shows the mode, the bits and the rate, a sine as the crusher steps it, and the
-  crushed signal's peak.
+  crushed signal's peak. **Display** in the context menu colors it: orange, or ORB Walk's retro
+  green, red or blue.
 - Inputs, outputs, scale, limiter and latency as ORB Vinyl's (without the 192-sample delay).
 
 ## ORB Walk (16 HP)

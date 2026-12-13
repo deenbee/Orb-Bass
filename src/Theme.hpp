@@ -15,12 +15,75 @@ inline std::vector<std::string> themeNames() {
 		"Light metal, ReBirth knobs", "Dark, ReBirth knobs", "Light metal, bar knobs", "Dark, bar knobs"};
 }
 
-// The trims along the panel's top and bottom edges: the orange bars, or one of OpenRB-338's
-// woods (res/wood, written by tools/make_art.py).
-enum Trim { TRIM_ORANGE, TRIM_ORIGINAL, TRIM_OAK, TRIM_WALNUT, TRIM_CHERRY, TRIM_EBONY, TRIMS_LEN };
+// The trims along the panel's top and bottom edges: the orange bars, one of OpenRB-338's woods
+// (res/wood, written by tools/make_art.py), or a flat color. New trims go at the end: patches
+// keep the trim's number.
+enum Trim {
+	TRIM_ORANGE, TRIM_ORIGINAL, TRIM_OAK, TRIM_WALNUT, TRIM_CHERRY, TRIM_EBONY,
+	TRIM_RED, TRIM_YELLOW, TRIM_GREEN, TRIM_TEAL, TRIM_BLUE, TRIM_PURPLE, TRIM_PINK, TRIM_SILVER,
+	TRIM_BLACK, TRIMS_LEN
+};
 
 inline std::vector<std::string> trimNames() {
-	return {"Orange", "Wood: original", "Wood: oak", "Wood: walnut", "Wood: cherry", "Wood: ebony"};
+	return {"Orange", "Wood: original", "Wood: oak", "Wood: walnut", "Wood: cherry", "Wood: ebony",
+		"Red", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink", "Silver", "Black"};
+}
+
+inline bool isWood(int t) {
+	return t >= TRIM_ORIGINAL && t <= TRIM_EBONY;
+}
+
+// A flat trim's color (the orange one is the panel's own bars)
+inline NVGcolor flatTrimColor(int t) {
+	switch (t) {
+		case TRIM_RED: return nvgRGB(0xd2, 0x3a, 0x2e);
+		case TRIM_YELLOW: return nvgRGB(0xf2, 0xc1, 0x2e);
+		case TRIM_GREEN: return nvgRGB(0x4c, 0xa8, 0x4a);
+		case TRIM_TEAL: return nvgRGB(0x2a, 0xa1, 0x98);
+		case TRIM_BLUE: return nvgRGB(0x2e, 0x7f, 0xd2);
+		case TRIM_PURPLE: return nvgRGB(0x8a, 0x4f, 0xd2);
+		case TRIM_PINK: return nvgRGB(0xe0, 0x56, 0x9a);
+		case TRIM_SILVER: return nvgRGB(0xa9, 0xaf, 0xb6);
+		case TRIM_BLACK: return nvgRGB(0x14, 0x15, 0x18);
+		default: return nvgRGB(0xf2, 0x8a, 0x2e);
+	}
+}
+
+// A flat trim's warm plates, as the orange trim's are to its orange (#3a2a1e dark, #e2cdb4
+// light): the color sunk into the dark panel, or washed out on the light one.
+inline NVGcolor flatPlateColor(int t, bool dark) {
+	NVGcolor c = flatTrimColor(t);
+	return dark ? nvgLerpRGBA(c, nvgRGB(0x1d, 0x1e, 0x23), 0.85f) : nvgLerpRGBA(c, nvgRGB(0xe8, 0xea, 0xec), 0.65f);
+}
+
+// The Trim submenu: the orange and the flat colors first, the woods under them.
+// (The trims' numbers stay in the enum's order, the patches' order.)
+inline ui::MenuItem* trimMenuItem(int* trim) {
+	struct Item : ui::MenuItem {
+		int* trim;
+		void step() override {
+			std::vector<std::string> names = trimNames();
+			rightText = names[clamp(*trim, 0, TRIMS_LEN - 1)] + "  " + RIGHT_ARROW;
+			ui::MenuItem::step();
+		}
+		ui::Menu* createChildMenu() override {
+			static const int ORDER[TRIMS_LEN] = {TRIM_ORANGE, TRIM_RED, TRIM_YELLOW, TRIM_GREEN, TRIM_TEAL,
+				TRIM_BLUE, TRIM_PURPLE, TRIM_PINK, TRIM_SILVER, TRIM_BLACK,
+				TRIM_ORIGINAL, TRIM_OAK, TRIM_WALNUT, TRIM_CHERRY, TRIM_EBONY};
+			std::vector<std::string> names = trimNames();
+			ui::Menu* menu = new ui::Menu;
+			int* p = trim;
+			for (int t : ORDER) {
+				if (t == TRIM_ORIGINAL)
+					menu->addChild(new ui::MenuSeparator);
+				menu->addChild(createCheckMenuItem(names[t], "", [=]() { return *p == t; }, [=]() { *p = t; }));
+			}
+			return menu;
+		}
+	};
+	Item* item = createMenuItem<Item>("Trim");
+	item->trim = trim;
+	return item;
 }
 
 inline bool isDark(int t) {
@@ -228,7 +291,7 @@ struct GrainBackground : widget::Widget {
 };
 
 // The warm plates of a panel (res/<name>.svg, fill #3a2a1e: outputs, transport, Random...),
-// in the panel's pixels. With a wood trim they are wood too.
+// in the panel's pixels. With a wood trim they are wood too, with a flat color tinted by it.
 inline const std::vector<math::Rect>& warmPlates(const std::string& name) {
 	static std::map<std::string, std::vector<math::Rect>> cache;
 	auto it = cache.find(name);
@@ -251,7 +314,7 @@ inline const std::vector<math::Rect>& warmPlates(const std::string& name) {
 // plate.
 inline NVGcolor labelColor(engine::Module* m, const std::string& panel, float xMm, float yMm, bool bright) {
 	int t = themeOf(m);
-	if (trimOf(m) != TRIM_ORANGE) {
+	if (isWood(trimOf(m))) {
 		Vec p = mm2px(Vec(xMm, yMm));
 		for (const math::Rect& r : warmPlates(panel))
 			if (r.contains(p)) {
@@ -262,19 +325,44 @@ inline NVGcolor labelColor(engine::Module* m, const std::string& panel, float xM
 	return bright ? accentColor(t) : textColor(t);
 }
 
-// The wood trims over the panel's orange bars (3 mm, top and bottom), cut to the panel's width;
-// nothing for the orange trim. Cached in a framebuffer, redrawn when the trim changes.
+// The wood or flat-color trims over the panel's orange bars (3 mm, top and bottom), cut to the
+// panel's width; nothing for the orange trim. Cached in a framebuffer, redrawn when the trim
+// changes.
 struct WoodTrim : widget::FramebufferWidget {
 	engine::Module* module = nullptr;
-	int shown = -2;
+	int shown = -2, shownTheme = -1;
 
 	struct Strips : widget::Widget {
 		std::shared_ptr<window::Svg> svg, plate;
 		std::vector<math::Rect> plates;
+		bool flat = false, dark = true;
+		NVGcolor color, plateColor;
 		void draw(const DrawArgs& args) override {
+			float h = mm2px(3.f);
+			if (flat) {
+				for (float y : {0.f, box.size.y - h}) {
+					nvgBeginPath(args.vg);
+					nvgRect(args.vg, 0, y, box.size.x, h);
+					nvgFillColor(args.vg, color);
+					nvgFill(args.vg);
+				}
+				// the warm plates in the trim's color (the light panel's keep their grey edge)
+				float rx = mm2px(1.5f);
+				for (const math::Rect& r : plates) {
+					nvgBeginPath(args.vg);
+					nvgRoundedRect(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y, rx);
+					nvgFillColor(args.vg, plateColor);
+					nvgFill(args.vg);
+					if (!dark) {
+						nvgStrokeColor(args.vg, nvgRGB(0xa9, 0xaf, 0xb6));
+						nvgStrokeWidth(args.vg, mm2px(0.25f));
+						nvgStroke(args.vg);
+					}
+				}
+				return;
+			}
 			if (!svg || !svg->handle)
 				return;
-			float h = mm2px(3.f);
 			for (float y : {0.f, box.size.y - h}) {
 				nvgSave(args.vg);
 				nvgScissor(args.vg, 0, y, box.size.x, h);
@@ -323,13 +411,20 @@ struct WoodTrim : widget::FramebufferWidget {
 
 	void step() override {
 		int t = trimOf(module);
-		if (t != shown) {
-			static const char* NAME[TRIMS_LEN] = {"", "original", "oak", "walnut", "cherry", "ebony"};
-			strips->svg = t == TRIM_ORANGE ? nullptr
+		int theme = themeOf(module);
+		if (t != shown || theme != shownTheme) {
+			static const char* NAME[TRIM_EBONY + 1] = {"", "original", "oak", "walnut", "cherry", "ebony"};
+			bool wood = isWood(t);
+			strips->svg = !wood ? nullptr
 				: Svg::load(asset::plugin(pluginInstance, std::string("res/wood/") + NAME[t] + ".svg"));
-			strips->plate = t == TRIM_ORANGE ? nullptr
+			strips->plate = !wood ? nullptr
 				: Svg::load(asset::plugin(pluginInstance, std::string("res/wood/") + NAME[t] + "-plate.svg"));
+			strips->flat = !wood && t != TRIM_ORANGE;
+			strips->color = flatTrimColor(t);
+			strips->dark = isDark(theme);
+			strips->plateColor = flatPlateColor(t, strips->dark);
 			shown = t;
+			shownTheme = theme;
 			setDirty();
 		}
 		FramebufferWidget::step();
