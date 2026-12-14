@@ -18,7 +18,9 @@ And one module of its own:
 
 - **ORB Walk**: random modulation for ORB Bass.
 
-![ORB Bass](docs/orb-bass.png)
+![ORB Bass, light metal panel](docs/orb-bass.png)
+
+![ORB Bass, dark panel](docs/orb-bass-dark.png)
 
 ## Panels
 
@@ -60,6 +62,8 @@ GPL-3.0), adapted for Rack's SVG renderer; the ReBirth and bar knobs are drawn a
 after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx.svg` ...).
 
 ## ORB Bass (58 HP)
+
+Light metal (the default) and dark panel: the two pictures at the top.
 
 **Voice**
 
