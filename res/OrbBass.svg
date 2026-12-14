@@ -24,8 +24,9 @@
   <rect x="103.64" y="21.8" width="137.7" height="82.5" rx="1.5" fill="#24262c"/>
   <!-- the step inputs -->
   <rect x="103.64" y="105.6" width="137.7" height="18.6" rx="1.5" fill="#3a2a1e"/>
-  <!-- the divider and the Random section -->
+  <!-- the divider, the Random section and the clock output -->
   <rect x="243.04" y="5" width="0.6" height="118.5" fill="#3a3d46"/>
   <rect x="245.64" y="12" width="47" height="17" rx="1.5" fill="#3a2a1e"/>
-  <rect x="245.64" y="30.5" width="47" height="83" rx="1.5" fill="#2a2c33"/>
+  <rect x="245.64" y="30.5" width="47" height="81" rx="1.5" fill="#2a2c33"/>
+  <rect x="245.64" y="112.8" width="47" height="11.4" rx="1.5" fill="#3a2a1e"/>
 </svg>

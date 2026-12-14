@@ -1,5 +1,6 @@
 // ORB Bass: the 303-style voice of orb-engine (through orb-bass-core) as a Rack module, played
-// from GATE/V/OCT inputs or from its own 16-step sequencer on an external CLOCK.
+// from GATE/V/OCT inputs or from its own 16-step sequencer on an external CLOCK (or, with
+// CLOCK unpatched, on its own clock at the TEMPO knob's tempo).
 //
 // The voice renders 64-sample blocks at 44.1 kHz; a block is rendered when the output buffer
 // runs dry and is converted to Rack's sample rate with Rack's Speex resampler. Notes and
@@ -10,10 +11,13 @@
 #include "Limiter.hpp"
 #include "Random.hpp"
 #include "Sequencer.hpp"
+#include "Rbs.hpp"
 #include "DisplayStyle.hpp"
 #include "Theme.hpp"
 
 #include "orb_bass.h"
+
+#include <osdialog.h>
 
 #include <chrono>
 #include <cmath>
@@ -108,6 +112,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		COPY_PARAM,
 		PASTE_PARAM,
 		STEP_TARGET_PARAM,
+		TEMPO_PARAM,  // after the others: the patches' param ids stay
 		PARAMS_LEN
 	};
 	enum InputId {
@@ -131,7 +136,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		TUNE_INPUT,  // last: the patches' input ids stay
 		INPUTS_LEN
 	};
-	enum OutputId { OUT_OUTPUT, SEQ_GATE_OUTPUT, SEQ_VOCT_OUTPUT, SEQ_ACC_OUTPUT, OUTPUTS_LEN };
+	enum OutputId { OUT_OUTPUT, SEQ_GATE_OUTPUT, SEQ_VOCT_OUTPUT, SEQ_ACC_OUTPUT, CLOCK_OUTPUT, OUTPUTS_LEN };
 	enum LightId { GATE_LIGHT, ACC_LIGHT, SLIDE_LIGHT, CLOCK_LIGHT, RANDOM_LIGHT, LIGHTS_LEN };
 
 	OrbBass* voice = nullptr;
@@ -155,6 +160,10 @@ struct OrbBassModule : Module, orbtheme::Themed {
 	dsp::SchmittTrigger gateTrigger, clockTrigger, resetTrigger, randomTrigger;
 	dsp::BooleanTrigger randomButton, copyButton, pasteButton;
 	dsp::PulseGenerator clockLight, randomLight;
+	// the own clock while CLOCK is unpatched: the phase of its pulse, 0..1 (high below 0.5);
+	// it starts with a pulse
+	double clockPhase = 1.0;
+	bool ownClock = false;
 	orbrand::Rng rng;
 	int64_t now = 0;
 	int64_t lastGateRise = -1;
@@ -167,6 +176,10 @@ struct OrbBassModule : Module, orbtheme::Themed {
 	int cvOffset = 0;
 	int displayStyle = orbdisplay::COLORS;  // the step editor's colors (src/DisplayStyle.hpp)
 	int keypadStyle = 0;  // the pattern keys: 0 classic keycaps, 1 display (the step editor's colors)
+	// ReBirth songs (src/Rbs.hpp): which of the song's two 303s the patterns come from (0 #1,
+	// 1 #2) and the song last loaded, which a change of 303 loads again
+	int rbsSource = 0;
+	std::string rbsPath;
 
 	// what the last note-on played, for the lights and the SEQ outputs
 	int lastSemitone = ORB_BASS_SEMITONE_C4;
@@ -202,7 +215,10 @@ struct OrbBassModule : Module, orbtheme::Themed {
 			"1V/octave: pitch in GATE mode, transpose in SEQ mode (0 V = C4, folded into C1..C4)");
 		configInput(ACC_INPUT, "Accent gate (GATE mode, read at note-on)");
 		configInput(SLIDE_INPUT, "Slide gate (GATE mode, read at note-on: this note slides into the next)");
-		configInput(CLOCK_INPUT, "Clock (SEQ mode)");
+		configInput(CLOCK_INPUT, "Clock (SEQ mode; unpatched, the TEMPO knob's)");
+		// ReBirth's tempo range is 40..300 BPM; this goes lower, as ORB FX's
+		configParam(TEMPO_PARAM, 20.f, 300.f, 120.f, "Tempo without a clock (CLOCK unpatched)", " BPM");
+		getParamQuantity(TEMPO_PARAM)->displayPrecision = 5;
 		configInput(RESET_INPUT, "Reset (SEQ mode: the next clock plays step 1)");
 		configButton(RANDOM_PARAM, "Randomize the pattern being edited");
 		configInput(RANDOM_INPUT, "Randomize trigger (the pattern being edited)");
@@ -249,6 +265,8 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		configOutput(SEQ_GATE_OUTPUT, "Gate of the played notes");
 		configOutput(SEQ_VOCT_OUTPUT, "1V/octave of the played notes (0 V = C4)");
 		configOutput(SEQ_ACC_OUTPUT, "Accent of the played notes");
+		configOutput(CLOCK_OUTPUT,
+			"Clock: CLOCK's, or the TEMPO knob's while CLOCK is unpatched (pulses per step as in the context menu)");
 
 		voice = orb_bass_new();
 		src.setChannels(1);
@@ -275,6 +293,34 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		pulsesIndex = 0;
 		minGate = true;
 		limiter = true;
+		rbsSource = 0;
+		rbsPath.clear();
+		clockPhase = 1.0;
+	}
+
+	// Replaces the 32 patterns with those of TB-303 #(rbsSource + 1) of the song at `path`, and
+	// sets the TEMPO knob to the song's tempo and the SHUFFLE knob to its shuffle amount (a 1.x
+	// song has none: the knob stays).
+	// The selected pattern and the play position stay. False (patterns untouched) with the
+	// reason in err when the file is not a ReBirth song.
+	bool loadRbs(const std::string& path, std::string& err) {
+		std::vector<uint8_t> data = system::readFile(path);
+		if (data.empty()) {
+			err = "cannot read the file";
+			return false;
+		}
+		orbseq::Pattern pats[orbseq::PATTERNS];
+		orbrbs::SongInfo info;
+		if (!orbrbs::loadPatterns(data, rbsSource, pats, info, err))
+			return false;
+		for (int p = 0; p < orbseq::PATTERNS; p++)
+			seq.patterns[p] = pats[p];
+		if (info.shuffle >= 0)
+			params[SHUFFLE_PARAM].setValue((float) info.shuffle);
+		if (info.tempo > 0)
+			params[TEMPO_PARAM].setValue(clamp(info.tempo / 1000.f, 20.f, 300.f));
+		rbsPath = path;
+		return true;
 	}
 
 	void onSampleRateChange(const SampleRateChangeEvent& e) override {
@@ -457,11 +503,31 @@ struct OrbBassModule : Module, orbtheme::Themed {
 			lastSeqMode = seqMode;
 		}
 
-		bool clock = clockTrigger.process(inputs[CLOCK_INPUT].getVoltage(), 0.1f, GATE_HIGH);
 		bool reset = resetTrigger.process(inputs[RESET_INPUT].getVoltage(), 0.1f, GATE_HIGH);
+		seq.pulsesPerStep = PULSES_PER_STEP[pulsesIndex];
+		bool clock, clockHigh;
+		if (inputs[CLOCK_INPUT].isConnected()) {
+			clock = clockTrigger.process(inputs[CLOCK_INPUT].getVoltage(), 0.1f, GATE_HIGH);
+			clockHigh = clockTrigger.isHigh();
+			ownClock = false;
+		}
+		else {
+			// the own clock: pulsesPerStep pulses per 16th at the TEMPO knob's tempo; it starts
+			// (and RESET restarts it) with a pulse, so step 1 plays at once
+			if (!ownClock || reset)
+				clockPhase = 1.0;
+			ownClock = true;
+			clockTrigger.reset();
+			double rate = params[TEMPO_PARAM].getValue() / 60.0 * 4.0 * seq.pulsesPerStep;
+			clock = clockPhase >= 1.0;
+			if (clock)
+				clockPhase -= std::floor(clockPhase);
+			clockHigh = clockPhase < 0.5;
+			clockPhase += rate * args.sampleTime;
+		}
 		if (clock)
 			clockLight.trigger(0.03f);
-		seq.pulsesPerStep = PULSES_PER_STEP[pulsesIndex];
+		outputs[CLOCK_OUTPUT].setVoltage(clockHigh ? 10.f : 0.f);
 		seq.shuffle = controlValue(SHUFFLE_PARAM, SHUFFLE_INPUT);
 
 		bool gate;
@@ -520,6 +586,8 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		json_object_set_new(root, "limiter", json_boolean(limiter));
 		json_object_set_new(root, "display", json_integer(displayStyle));
 		json_object_set_new(root, "keypad", json_integer(keypadStyle));
+		json_object_set_new(root, "rbsSource", json_integer(rbsSource));
+		json_object_set_new(root, "rbsPath", json_string(rbsPath.c_str()));
 		themeToJson(root);
 		json_t* pats = json_array();
 		for (int p = 0; p < orbseq::PATTERNS; p++) {
@@ -588,6 +656,10 @@ struct OrbBassModule : Module, orbtheme::Themed {
 			displayStyle = clamp((int) json_integer_value(d), 0, orbdisplay::STYLES - 1);
 		if (json_t* k = json_object_get(root, "keypad"))
 			keypadStyle = clamp((int) json_integer_value(k), 0, 1);
+		if (json_t* r = json_object_get(root, "rbsSource"))
+			rbsSource = clamp((int) json_integer_value(r), 0, 1);
+		if (json_t* r = json_object_get(root, "rbsPath"))
+			rbsPath = json_string_value(r) ? json_string_value(r) : "";
 		themeFromJson(root);
 		if (json_t* m = json_object_get(root, "minGate"))
 			minGate = json_is_true(m);
@@ -624,12 +696,14 @@ const float OUT_Y = 117.f, OUT_X = 88.f;  // the audio output under them, its la
 // the sequencer, right of the keypad
 const float SEQ_DX = 40.64f;  // the keypad's width: everything right of it moved by it
 const float TOP_ROW = 13.f;
-const float MODE_X = 71.f + SEQ_DX;
-const float CLOCK_X = 85.f + SEQ_DX;
-const float RESET_X = 98.f + SEQ_DX;
-const float SHUFFLE_X = 112.f + SEQ_DX;
-const float SHUFFLE_CV_X = 166.f;  // the shuffle's CV
-const float LEN_X = 179.f;  // the playing pattern's length CV
+// the transport row, 11.75 mm apart: SEQ/GATE, CLOCK, TEMPO, RESET, SHUFFLE, its CV, LEN
+const float MODE_X = 109.5f;
+const float CLOCK_X = 121.25f;
+const float TEMPO_X = 133.f;  // the own clock's tempo, while CLOCK is unpatched
+const float RESET_X = 144.75f;
+const float SHUFFLE_X = 156.5f;
+const float SHUFFLE_CV_X = 168.25f;  // the shuffle's CV
+const float LEN_X = 180.f;  // the playing pattern's length CV
 const float SEQ_OUT_X[3] = {168.f + SEQ_DX, 181.f + SEQ_DX, 194.f + SEQ_DX};
 // the step editor's grid
 const float GRID_X = 77.f + SEQ_DX;
@@ -649,6 +723,7 @@ const float RAND_CX = 228.6f + SEQ_DX;
 const float RAND_X[2] = {217.f + SEQ_DX, 240.f + SEQ_DX};
 const float RAND_TOP = 23.f;
 const float RAND_ROWS[4] = {42.f, 62.f, 82.f, 102.f};
+const float CLOCK_OUT_Y = 118.5f;  // the clock output, under the Random section
 const float RAND_PAIR_DX = 5.4f;  // each knob and its CV either side of RAND_X
 }  // namespace layout
 
@@ -1453,6 +1528,9 @@ struct OrbBassWidget : ModuleWidget {
 		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(RESET_X, TOP_ROW)), module,
 			OrbBassModule::RESET_INPUT));
 		labels->add(RESET_X, TOP_ROW - 6.f, "RESET", 7.f);
+		addParam(createParamCentered<orbtheme::SmallKnob>(mm2px(Vec(TEMPO_X, TOP_ROW)), module,
+			OrbBassModule::TEMPO_PARAM));
+		labels->add(TEMPO_X, TOP_ROW - 6.f, "TEMPO", 7.f);
 		addParam(createParamCentered<orbtheme::SmallKnob>(mm2px(Vec(SHUFFLE_X, TOP_ROW)), module,
 			OrbBassModule::SHUFFLE_PARAM));
 		labels->add(SHUFFLE_X, TOP_ROW - 6.f, "SHUFFLE", 7.f);
@@ -1491,8 +1569,9 @@ struct OrbBassWidget : ModuleWidget {
 				OrbBassModule::RAND_CV_INPUT + i));
 			labels->add(x, y - 7.f, randNames[i], 7.f);
 		}
-		labels->add(RAND_CX, 117.f, "fills the pattern", 6.f);
-		labels->add(RAND_CX, 121.f, "being edited", 6.f);
+		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(RAND_X[1], CLOCK_OUT_Y)), module,
+			OrbBassModule::CLOCK_OUTPUT));
+		labels->add(RAND_X[0], CLOCK_OUT_Y, "CLOCK OUT", 7.f, true);
 		RandomReadout* readout = createWidget<RandomReadout>(Vec(0, 0));
 		readout->module = module;
 		readout->box.size = box.size;
@@ -1529,6 +1608,56 @@ struct OrbBassWidget : ModuleWidget {
 		menu->addChild(createMenuItem("Clear pattern", "", [=]() {
 			module->seq.patterns[module->seq.pending] = orbseq::Pattern();
 		}));
+
+		menu->addChild(new MenuSeparator);
+		menu->addChild(createMenuLabel("ReBirth song (.rbs)"));
+		menu->addChild(createMenuItem("Load the song's 32 patterns...", "", [=]() {
+			std::string dir = module->rbsPath.empty() ? "" : system::getDirectory(module->rbsPath);
+			osdialog_filters* filters = osdialog_filters_parse("ReBirth song (.rbs):rbs,RBS");
+			char* path = osdialog_file(OSDIALOG_OPEN, dir.empty() ? NULL : dir.c_str(), NULL, filters);
+			osdialog_filters_free(filters);
+			if (!path)
+				return;
+			std::string p = path;
+			std::free(path);
+			loadRbs(p, module->rbsSource);
+		}));
+		menu->addChild(createIndexSubmenuItem("Patterns from",
+			{"TB-303 #1 (the song's first 303)", "TB-303 #2 (the song's second 303)"},
+			[=]() { return module->rbsSource; },
+			[=](size_t i) {
+				if ((int) i == module->rbsSource)
+					return;
+				// with a song loaded, its other 303's patterns now
+				if (module->rbsPath.empty())
+					module->rbsSource = (int) i;
+				else
+					loadRbs(module->rbsPath, (int) i);
+			}));
+		if (!module->rbsPath.empty())
+			menu->addChild(createMenuLabel("Song: " + system::getFilename(module->rbsPath)));
+	}
+
+	// Loads the patterns of TB-303 #(tb + 1) of the song into the module, as one undoable
+	// change; a warning (and nothing changed) when the file is not a song.
+	void loadRbs(const std::string& path, int tb) {
+		OrbBassModule* module = getModule<OrbBassModule>();
+		history::ModuleChange* h = new history::ModuleChange;
+		h->name = "load ReBirth song patterns";
+		h->moduleId = module->id;
+		h->oldModuleJ = toJson();
+		int oldSource = module->rbsSource;
+		module->rbsSource = tb;
+		std::string err;
+		if (!module->loadRbs(path, err)) {
+			module->rbsSource = oldSource;
+			delete h;
+			std::string msg = system::getFilename(path) + ": " + err;
+			osdialog_message(OSDIALOG_WARNING, OSDIALOG_OK, msg.c_str());
+			return;
+		}
+		h->newModuleJ = toJson();
+		APP->history->push(h);
 	}
 };
 

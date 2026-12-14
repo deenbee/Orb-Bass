@@ -45,6 +45,13 @@ original wood; patches saved before keep the orange.
 
 ![The eight panels, left to right in the menu's order](docs/themes.png)
 
+![The trim's orange and flat colors, left to right in the menu's order](docs/trims.png)
+
+**Display** in the context menu of the modules with a screen (ORB Bass's step editor, ORB PCF,
+ORB Vinyl, ORB BCSH, ORB Walk) colors it: the module's own colors, or one color in shades, as
+a retro green phosphor screen, a CD player's red readout or a stereo's blue one. ORB Bass's
+**Pattern keys** can follow the step editor's colors too.
+
 ![The grain background](docs/grain.png)
 
 The 303, 808 and 909 knobs are OpenRB-338's own art (its `orb-ui-art` crate draws them in code,
@@ -72,7 +79,11 @@ after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx.svg` ...).
   the original sequencer (context menu), so short triggers do not cut the sound.
 - **SEQ**: the internal sequencer, clocked by CLOCK (one pulse per 16th by default; 2, 3, 4, 6
   or 12 pulses per step in the context menu) and RESET (the next clock plays step 1). V/OCT
-  transposes the pattern. The gate lasts half a step, measured from the clock.
+  transposes the pattern. The gate lasts half a step, measured from the clock. With CLOCK
+  unpatched, the sequencer runs on its own clock at the **TEMPO** knob's tempo (20..300 BPM; it
+  starts with step 1, and RESET restarts it).
+- **CLOCK OUT** (under the Random section): the clock the sequencer follows, CLOCK's or the
+  TEMPO knob's, at the pulses per step of the context menu, to clock other modules.
 
 **Sequencer**
 
@@ -103,6 +114,11 @@ after changing a dark panel (`res/OrbBass.svg`, `res/OrbFx.svg` ...).
 - NOTE OUT: GATE, V/OCT and ACC of the played notes, in both modes.
 - COPY and PASTE (under the PATTERN CV, also in the context menu): copy the pattern being edited
   and paste it into another, also on another ORB Bass. The context menu can also clear it.
+- ReBirth songs (context menu): **Load the song's 32 patterns...** reads a ReBirth song (.rbs,
+  ReBirth 2.x or 1.x) and replaces the 32 patterns with those of one of its two 303s, with their
+  lengths and shuffle flags; the TEMPO knob takes the song's tempo, and a ReBirth 2.x song
+  also sets the SHUFFLE knob to the song's shuffle amount. **Patterns from** picks TB-303 #1 or TB-303 #2; with a song loaded,
+  changing it loads the other 303's patterns of the same song. Undo restores the patterns.
 
 **Random**
 
@@ -144,6 +160,8 @@ passes at unity. Each effect has an ON button; the effects run in 64-sample bloc
   With both patched, the outputs carry IN's dry signal and the delay's return of both.
 
 ## ORB Mix (30 HP)
+
+![ORB Mix](docs/orb-mix.png)
 
 The original's mixer, with its one distortion and one compressor. It runs as the original
 does, in 64-sample blocks at 44.1 kHz (at that rate its output is the engine's bit for bit),
@@ -282,6 +300,11 @@ compiles them with `-fno-unsafe-math-optimizations -ffp-contract=off`, overridin
 - `test/seq_test.cpp`: the sequencer (`src/Sequencer.hpp`) and the random generator
   (`src/Random.hpp`);
 - `test/walk_test.cpp`: ORB Walk's random generators (`src/Walk.hpp`);
+- `test/rbs_test.cpp`: the ReBirth song reader (`src/Rbs.hpp`) on a made-up song; given song
+  paths (`build/test/rbs_test.exe *.rbs`), it prints their patterns, tempo and shuffle amount.
+  Over the 210 songs (ReBirth 2.x and 1.x) of OpenRB's collection its patterns, lengths, shuffle
+  flags, tempos and shuffle amounts equal those of OpenRB's own reader (`tools/rbs.py`,
+  `tools/rb1x.py`);
 - `test/voice_test.cpp`: the C++ voice against the Rust engine, bit for bit, over 2000 random
   scripts of notes, control changes, sound-model switches and resets (about 50 million samples).
 - `test/fx_test.cpp`: the C++ effects against the Rust engine, bit for bit (outputs, parameter
