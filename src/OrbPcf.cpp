@@ -531,13 +531,13 @@ struct OrbPcfWidget : ModuleWidget {
 	void appendContextMenu(Menu* menu) override {
 		OrbPcfModule* module = getModule<OrbPcfModule>();
 		menu->addChild(new MenuSeparator);
-		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
+		menu->addChild(orbtheme::themeMenuItem(&module->theme));
 		menu->addChild(orbtheme::trimMenuItem(&module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Background", orbtheme::backgroundNames(), &module->grain));
 		menu->addChild(createIndexPtrSubmenuItem("Display", orbdisplay::names("Default (orange)"),
 			&module->displayStyle));
 		menu->addChild(createIndexPtrSubmenuItem("Clock pulses per step",
-			{"1 (16ths)", "2", "3", "4 (16 PPQN)", "6 (24 PPQN)", "12 (48 PPQN)", "1/4 (one per beat)"},
+			{"1 (16ths)", "2", "3", "4 (16 PPQN)", "6 (24 PPQN)", "12 (48 PPQN)", "1 per beat (quarter notes)"},
 			&module->pulsesIndex));
 		menu->addChild(createBoolPtrMenuItem("Output soft limiter (untouched below 8 V, ceiling 10 V)", "",
 			&module->limiter));

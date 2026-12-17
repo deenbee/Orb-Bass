@@ -400,7 +400,7 @@ struct OrbWalkWidget : ModuleWidget {
 	void appendContextMenu(Menu* menu) override {
 		OrbWalkModule* module = getModule<OrbWalkModule>();
 		menu->addChild(new MenuSeparator);
-		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
+		menu->addChild(orbtheme::themeMenuItem(&module->theme));
 		menu->addChild(orbtheme::trimMenuItem(&module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Background", orbtheme::backgroundNames(), &module->grain));
 		menu->addChild(createIndexPtrSubmenuItem("Display", displayNames(), &module->displayStyle));

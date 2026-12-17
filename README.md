@@ -24,7 +24,8 @@ And one module of its own:
 
 ## Panels
 
-Each module has its own panel, chosen with a right click (**Panel** in the context menu):
+Each module has its own panel, chosen with a right click (**Panel** in the context menu,
+which lists the light panels first and the dark ones under a line):
 
 - **Light metal, 303 knobs** (the default, unless Rack's "Prefer dark panels" is on);
 - **Dark, 808 knobs** (red caps);
@@ -45,7 +46,7 @@ original wood; patches saved before keep the orange.
 **Background** sets the panel's background: plain, or the grain of OpenRB-338's rack panels
 (only the background, under the plates), on the panel's own color or on OpenRB-338's blue.
 
-![The eight panels, left to right in the menu's order](docs/themes.png)
+![The eight panels, left to right in the order of the list above](docs/themes.png)
 
 ![The trim's orange and flat colors, left to right in the menu's order](docs/trims.png)
 
@@ -86,6 +87,14 @@ Light metal (the default) and dark panel: the two pictures at the top.
   transposes the pattern. The gate lasts half a step, measured from the clock. With CLOCK
   unpatched, the sequencer runs on its own clock at the **TEMPO** knob's tempo (20..300 BPM; it
   starts with step 1, and RESET restarts it).
+- **RUN** key (left of SHUF, lit while it runs) switches the sequencer on and off; patches keep
+  it. The **RUN** input does the same with each trigger, as the RUN output of Impromptu's Clocked
+  sends them; a trigger while the clock patched to CLOCK stands still always switches it on, and
+  the key sets it right if the two ever disagree. **RUN input** in the context menu makes the
+  input a gate instead: it plays while high (and the key is on). Stopping closes
+  the playing note and holds the position; starting goes on from there, or from step 1 after a
+  RESET. It also stops the TEMPO knob's clock, and CLOCK OUT with it; a clock
+  patched to CLOCK still passes to CLOCK OUT.
 - **CLOCK OUT** (under the Random section): the clock the sequencer follows, CLOCK's or the
   TEMPO knob's, at the pulses per step of the context menu, to clock other modules.
 
@@ -106,7 +115,7 @@ Light metal (the default) and dark panel: the two pictures at the top.
   10 V = 16 steps; it writes into the pattern as the LEN row does.
 - Per step: a note C..C, UP/DOWN octave, GATE (off = rest), ACC, SLIDE. Click a note again to
   turn it into a rest. A rest with SLIDE (a "slide rest", gray) holds the previous note.
-- The lit steps glow in a dark room and follow Rack's light bloom. **Display (step editor)** in the
+- The lit steps glow in a dark room and follow Rack's light bloom. **Display** in the
   context menu colors the editor: its own colors, or ORB Walk's retro green, red or blue.
   **Pattern keys** in the context menu: the classic keycaps, or flat keys in the editor's colors
   (its display style).

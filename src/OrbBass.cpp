@@ -133,7 +133,8 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		LEN_INPUT,
 		ENUMS(RAND_CV_INPUT, 8),  // NOTES, ACCENT, SLIDE, S.REST, LOW, HIGH, ROOT, SCALE
 		SHUFFLE_INPUT,
-		TUNE_INPUT,  // last: the patches' input ids stay
+		TUNE_INPUT,
+		RUN_INPUT,  // last: the patches' input ids stay
 		INPUTS_LEN
 	};
 	enum OutputId { OUT_OUTPUT, SEQ_GATE_OUTPUT, SEQ_VOCT_OUTPUT, SEQ_ACC_OUTPUT, CLOCK_OUTPUT, OUTPUTS_LEN };
@@ -157,7 +158,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 	// the output's soft limiter (Limiter.hpp); off, the output is the voice times 5 V, raw
 	bool limiter = true;
 
-	dsp::SchmittTrigger gateTrigger, clockTrigger, resetTrigger, randomTrigger;
+	dsp::SchmittTrigger gateTrigger, clockTrigger, resetTrigger, runTrigger, randomTrigger;
 	dsp::BooleanTrigger randomButton, copyButton, pasteButton;
 	dsp::PulseGenerator clockLight, randomLight;
 	// the own clock while CLOCK is unpatched: the phase of its pulse, 0..1 (high below 0.5);
@@ -170,6 +171,13 @@ struct OrbBassModule : Module, orbtheme::Themed {
 	int64_t minGateOffAt = 0;
 	bool voiceGate = false;  // the GATE mode's gate as the voice has it
 	bool lastSeqMode = false;
+	bool lastRunning = true;  // RUN as of the last sample
+	// RUN takes triggers that start and stop (as Impromptu's Clocked sends them), or a gate
+	bool runGate = false;
+	bool runState = true;  // on or off: the RUN key and RUN's triggers switch it
+	// CLOCK's last pulse (-1: none yet) and the gap before it, in samples
+	int64_t lastClockAt = -1;
+	int64_t clockGap = 0;
 	// the pattern keys: the key last pressed and the PATTERN CV's offset in patterns (whole
 	// volts, with hysteresis); the selected pattern is their sum, modulo 32 (4 banks of 8)
 	int patternKey = 0;
@@ -220,6 +228,8 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		configParam(TEMPO_PARAM, 20.f, 300.f, 120.f, "Tempo without a clock (CLOCK unpatched)", " BPM");
 		getParamQuantity(TEMPO_PARAM)->displayPrecision = 5;
 		configInput(RESET_INPUT, "Reset (SEQ mode: the next clock plays step 1)");
+		configInput(RUN_INPUT,
+			"Run (SEQ mode: each trigger switches it on or off, as the RUN key; or a gate, in the context menu). It also stops the TEMPO knob's clock");
 		configButton(RANDOM_PARAM, "Randomize the pattern being edited");
 		configInput(RANDOM_INPUT, "Randomize trigger (the pattern being edited)");
 		configInput(PATTERN_INPUT,
@@ -293,6 +303,8 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		pulsesIndex = 0;
 		minGate = true;
 		limiter = true;
+		runGate = false;
+		runState = true;
 		rbsSource = 0;
 		rbsPath.clear();
 		clockPhase = 1.0;
@@ -363,6 +375,14 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		lastAccent = accent && !rest;
 	}
 
+	// Closes the voice's note, also a sliding one, whose note-off the voice skips: a rest on the
+	// same note takes the slide back first.
+	void closeNote() {
+		if (lastSlide)
+			noteOn(lastSemitone, false, lastAccent, true);
+		orb_bass_note_off(voice);
+	}
+
 	// Refills outBuf with the next converted samples, rendering blocks as needed.
 	void refill() {
 		outPos = 0;
@@ -408,9 +428,15 @@ struct OrbBassModule : Module, orbtheme::Themed {
 	}
 	bool gateWasHigh = false;
 
-	void processSeqMode(bool clock, bool reset) {
+	// Whether a clock is patched to CLOCK and has stopped (two of its periods without a pulse).
+	bool clockStandsStill() {
+		return inputs[CLOCK_INPUT].isConnected()
+			&& (lastClockAt < 0 || (clockGap > 0 && now - lastClockAt > 2 * clockGap));
+	}
+
+	void processSeqMode(bool clock, bool reset, bool running) {
 		orbseq::Event ev[3];
-		int n = seq.process(clock, reset, ev);
+		int n = seq.process(clock, reset, ev, running);
 		for (int k = 0; k < n; k++) {
 			if (ev[k].type == orbseq::Event::NOTE_ON) {
 				const orbseq::Step& st = ev[k].step;
@@ -497,7 +523,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		bool seqMode = params[MODE_PARAM].getValue() > 0.5f;
 		if (seqMode != lastSeqMode) {
 			// whatever the old mode left open closes
-			orb_bass_note_off(voice);
+			closeNote();
 			voiceGate = false;
 			seq.gateOut = false;
 			lastSeqMode = seqMode;
@@ -505,11 +531,45 @@ struct OrbBassModule : Module, orbtheme::Themed {
 
 		bool reset = resetTrigger.process(inputs[RESET_INPUT].getVoltage(), 0.1f, GATE_HIGH);
 		seq.pulsesPerStep = PULSES_PER_STEP[pulsesIndex];
+		// RUN, while patched: a trigger starts or stops the sequencer, or a gate plays it while
+		// high; it goes on where it stopped
+		bool running;
+		if (inputs[RUN_INPUT].isConnected()) {
+			bool edge = runTrigger.process(inputs[RUN_INPUT].getVoltage(), 0.1f, GATE_HIGH);
+			// a trigger while the patched clock stands still can only be a start, so the two
+			// never end up the wrong way round
+			if (edge)
+				runState = clockStandsStill() || !runState;
+			running = runState && (!runGate || runTrigger.isHigh());
+		}
+		else {
+			runTrigger.reset();
+			running = runState;
+		}
+		if (running != lastRunning) {
+			lastRunning = running;
+			if (!running) {
+				seq.stop();
+				if (seqMode)
+					closeNote();
+			}
+		}
 		bool clock, clockHigh;
 		if (inputs[CLOCK_INPUT].isConnected()) {
 			clock = clockTrigger.process(inputs[CLOCK_INPUT].getVoltage(), 0.1f, GATE_HIGH);
 			clockHigh = clockTrigger.isHigh();
+			if (clock) {
+				clockGap = lastClockAt >= 0 ? now - lastClockAt : 0;
+				lastClockAt = now;
+			}
 			ownClock = false;
+		}
+		else if (!running) {
+			// the own clock stops too, and starts again with a pulse that plays a step
+			ownClock = false;
+			clockTrigger.reset();
+			clock = clockHigh = false;
+			seq.pulseCount = 0;
 		}
 		else {
 			// the own clock: pulsesPerStep pulses per 16th at the TEMPO knob's tempo; it starts
@@ -532,7 +592,7 @@ struct OrbBassModule : Module, orbtheme::Themed {
 
 		bool gate;
 		if (seqMode) {
-			processSeqMode(clock, reset);
+			processSeqMode(clock, reset, running);
 			gate = seq.gateOut;
 		}
 		else {
@@ -583,6 +643,8 @@ struct OrbBassModule : Module, orbtheme::Themed {
 		json_object_set_new(root, "pattern", json_integer(patternKey));
 		json_object_set_new(root, "pulsesPerStep", json_integer(PULSES_PER_STEP[pulsesIndex]));
 		json_object_set_new(root, "minGate", json_boolean(minGate));
+		json_object_set_new(root, "runGate", json_boolean(runGate));
+		json_object_set_new(root, "running", json_boolean(runState));
 		json_object_set_new(root, "limiter", json_boolean(limiter));
 		json_object_set_new(root, "display", json_integer(displayStyle));
 		json_object_set_new(root, "keypad", json_integer(keypadStyle));
@@ -650,6 +712,10 @@ struct OrbBassModule : Module, orbtheme::Themed {
 				if (PULSES_PER_STEP[i] == v)
 					pulsesIndex = i;
 		}
+		if (json_t* r = json_object_get(root, "runGate"))
+			runGate = json_is_true(r);
+		if (json_t* r = json_object_get(root, "running"))
+			runState = json_is_true(r);
 		if (json_t* l = json_object_get(root, "limiter"))
 			limiter = json_is_true(l);
 		if (json_t* d = json_object_get(root, "display"))
@@ -679,7 +745,7 @@ const float CV_ROW1 = 79.5f;
 const float CV_ROW2 = 94.5f;
 const float GATE_ROW = 112.f;
 // the pattern keypad, between the voice and the sequencer: keys 1-8 in two rows of four, banks
-// A-D under them, SHUF and CLR under those, the PATTERN CV at the bottom
+// A-D under them, RUN, SHUF and CLR under those, the PATTERN CV at the bottom
 const float PAD_CX = 81.16f;
 const float KEY = 7.4f;
 const float KEY_X[4] = {67.66f, 76.66f, 85.66f, 94.66f};
@@ -687,7 +753,7 @@ const float BANK_Y = 41.f;
 const float KEY_Y[2] = {20.f, 30.f};
 const float FUNC_Y = 55.f;
 const float PAD_TOP = 13.2f, PAD_BOTTOM = 61.8f, PAD_LEFT = 62.9f, PAD_RIGHT = 99.42f;
-// the keys' wells in the panel (res/OrbBass.svg): x, y, w, h of the numbers and banks, of SHUF/CLR
+// the keys' wells in the panel (res/OrbBass.svg): x, y, w, h of the numbers and banks, of RUN/SHUF/CLR
 const float WELLS[2][4] = {{62.9f, 14.5f, 36.52f, 32.2f}, {62.9f, 49.4f, 36.52f, 11.2f}};
 const float PATCV_Y = 80.5f;
 const float PATCV_X = 72.f, PATSW_X = 89.f;  // the CV and its scale switch
@@ -696,14 +762,15 @@ const float OUT_Y = 117.f, OUT_X = 88.f;  // the audio output under them, its la
 // the sequencer, right of the keypad
 const float SEQ_DX = 40.64f;  // the keypad's width: everything right of it moved by it
 const float TOP_ROW = 13.f;
-// the transport row, 11.75 mm apart: SEQ/GATE, CLOCK, TEMPO, RESET, SHUFFLE, its CV, LEN
-const float MODE_X = 109.5f;
-const float CLOCK_X = 121.25f;
-const float TEMPO_X = 133.f;  // the own clock's tempo, while CLOCK is unpatched
-const float RESET_X = 144.75f;
-const float SHUFFLE_X = 156.5f;
-const float SHUFFLE_CV_X = 168.25f;  // the shuffle's CV
-const float LEN_X = 180.f;  // the playing pattern's length CV
+// the transport row: SEQ/GATE, then 10.6 mm apart CLOCK, TEMPO, RUN, RESET, SHUFFLE, its CV, LEN
+const float MODE_X = 107.8f;
+const float CLOCK_X = 117.4f;
+const float TEMPO_X = 128.f;  // the own clock's tempo, while CLOCK is unpatched
+const float RUN_X = 138.6f;
+const float RESET_X = 149.2f;
+const float SHUFFLE_X = 159.8f;
+const float SHUFFLE_CV_X = 170.4f;  // the shuffle's CV
+const float LEN_X = 181.f;  // the playing pattern's length CV
 const float SEQ_OUT_X[3] = {168.f + SEQ_DX, 181.f + SEQ_DX, 194.f + SEQ_DX};
 // the step editor's grid
 const float GRID_X = 77.f + SEQ_DX;
@@ -1015,8 +1082,8 @@ struct StepEditor : OpaqueWidget {
 	}
 };
 
-// The pattern keypad, after OpenRB-338's: keys 1-8 in two rows of four, banks A-D under them, SHUF
-// and CLR under those. Pressing a bank keeps the pattern's number. The selected pattern's key is lit red; a red bar under a key marks the
+// The pattern keypad, after OpenRB-338's: keys 1-8 in two rows of four, banks A-D under them, RUN,
+// SHUF and CLR under those (RUN lit while the sequencer runs). Pressing a bank keeps the pattern's number. The selected pattern's key is lit red; a red bar under a key marks the
 // pattern still playing until the selected one takes over at the end of the bar. Drawn in
 // panel millimetres; the keys keep their own colors on every panel, in their dark wells.
 // In the display style (context menu) the keys are flat cells in the step editor's colors, the
@@ -1025,8 +1092,9 @@ struct PatternKeypad : OpaqueWidget {
 	OrbBassModule* module = nullptr;
 	int pressed = -1;  // the key under the mouse button, for its pushed-in look (see keyPos)
 
-	// the keys: 0-7 the pattern numbers of the bank, 8-11 the banks A-D, 12 SHUF, 13 CLR
-	static const int BANK_KEY = orbseq::PER_BANK, SHUF_KEY = BANK_KEY + orbseq::BANKS, KEYS = SHUF_KEY + 2;
+	// the keys: 0-7 the pattern numbers of the bank, 8-11 the banks A-D, 12 SHUF, 13 CLR, 14 RUN
+	static const int BANK_KEY = orbseq::PER_BANK, SHUF_KEY = BANK_KEY + orbseq::BANKS, CLR_KEY = SHUF_KEY + 1,
+		RUN_KEY = SHUF_KEY + 2, KEYS = SHUF_KEY + 3;
 
 	static Vec keyPos(int k) {
 		using namespace layout;
@@ -1034,8 +1102,9 @@ struct PatternKeypad : OpaqueWidget {
 			return Vec(KEY_X[k % 4], KEY_Y[k / 4]);
 		if (k < SHUF_KEY)
 			return Vec(KEY_X[k - BANK_KEY], BANK_Y);
-		// SHUF and CLR in the middle of the last row
-		return Vec(KEY_X[k - SHUF_KEY + 1], FUNC_Y);
+		// RUN, SHUF, CLR in the middle of the last row
+		float step = KEY_X[1] - KEY_X[0];
+		return Vec(PAD_CX + (k == RUN_KEY ? -step : k == SHUF_KEY ? 0.f : step), FUNC_Y);
 	}
 
 	static int keyAt(Vec mm) {
@@ -1184,6 +1253,7 @@ struct PatternKeypad : OpaqueWidget {
 		int pending = module ? module->seq.pending : 0;
 		int current = module ? module->seq.current : 0;
 		bool shuffle = module && module->seq.patterns[pending].shuffle;
+		bool running = !module || module->lastRunning;
 		bool flat = module && module->keypadStyle == 1;
 		Screen scr = screen();
 		if (flat && !lit) {
@@ -1196,7 +1266,8 @@ struct PatternKeypad : OpaqueWidget {
 			Vec c = keyPos(k);
 			bool on = k < BANK_KEY ? k == pending % orbseq::PER_BANK
 				: k < SHUF_KEY ? k - BANK_KEY == pending / orbseq::PER_BANK
-				: k == SHUF_KEY && shuffle;
+				: k == SHUF_KEY ? shuffle
+				: k == RUN_KEY && running;
 			bool down = k == pressed;
 			if (on != lit)
 				continue;
@@ -1209,7 +1280,7 @@ struct PatternKeypad : OpaqueWidget {
 				size = 10.f;
 			}
 			else {
-				label = k == SHUF_KEY ? "SHUF" : "CLR";
+				label = k == SHUF_KEY ? "SHUF" : k == CLR_KEY ? "CLR" : "RUN";
 				size = 6.5f;
 			}
 			if (flat) {
@@ -1266,8 +1337,10 @@ struct PatternKeypad : OpaqueWidget {
 			module->pressPatternKey((k - BANK_KEY) * orbseq::PER_BANK + pending % orbseq::PER_BANK);
 		else if (k == SHUF_KEY)
 			p.shuffle = !p.shuffle;
-		else
+		else if (k == CLR_KEY)
 			p = orbseq::Pattern();
+		else
+			module->runState = !module->runState;
 		e.consume(this);
 	}
 
@@ -1525,6 +1598,9 @@ struct OrbBassWidget : ModuleWidget {
 		labels->add(CLOCK_X, TOP_ROW - 6.f, "CLOCK", 7.f);
 		addChild(createLightCentered<SmallLight<YellowLight>>(mm2px(Vec(CLOCK_X + 5.5f, TOP_ROW - 3.5f)),
 			module, OrbBassModule::CLOCK_LIGHT));
+		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(RUN_X, TOP_ROW)), module,
+			OrbBassModule::RUN_INPUT));
+		labels->add(RUN_X, TOP_ROW - 6.f, "RUN", 7.f);
 		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(RESET_X, TOP_ROW)), module,
 			OrbBassModule::RESET_INPUT));
 		labels->add(RESET_X, TOP_ROW - 6.f, "RESET", 7.f);
@@ -1583,15 +1659,19 @@ struct OrbBassWidget : ModuleWidget {
 	void appendContextMenu(Menu* menu) override {
 		OrbBassModule* module = getModule<OrbBassModule>();
 		menu->addChild(new MenuSeparator);
-		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
+		menu->addChild(orbtheme::themeMenuItem(&module->theme));
 		menu->addChild(orbtheme::trimMenuItem(&module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Background", orbtheme::backgroundNames(), &module->grain));
-		menu->addChild(createIndexPtrSubmenuItem("Display (step editor)", orbdisplay::names("Default (the editor's colors)"),
+		menu->addChild(createIndexPtrSubmenuItem("Display", orbdisplay::names("Default (the editor's colors)"),
 			&module->displayStyle));
 		menu->addChild(createIndexPtrSubmenuItem("Pattern keys",
 			{"Classic (keycaps)", "Display (the step editor's colors)"}, &module->keypadStyle));
 		menu->addChild(createIndexPtrSubmenuItem("Clock pulses per step",
 			{"1 (16ths)", "2", "3", "4 (16 PPQN)", "6 (24 PPQN)", "12 (48 PPQN)"}, &module->pulsesIndex));
+		menu->addChild(createIndexSubmenuItem("RUN input",
+			{"Trigger (each one starts or stops)", "Gate (plays while high)"},
+			[=]() { return module->runGate ? 1 : 0; },
+			[=](size_t i) { module->runGate = i == 1; }));
 		menu->addChild(createBoolPtrMenuItem("Output soft limiter (untouched below 8 V, ceiling 10 V)", "",
 			&module->limiter));
 		menu->addChild(createBoolPtrMenuItem("GATE mode: gate at least half a step (ReBirth)", "",

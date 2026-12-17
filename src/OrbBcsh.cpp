@@ -364,7 +364,7 @@ struct OrbBcshWidget : ModuleWidget {
 	void appendContextMenu(Menu* menu) override {
 		OrbBcshModule* module = getModule<OrbBcshModule>();
 		menu->addChild(new MenuSeparator);
-		menu->addChild(createIndexPtrSubmenuItem("Panel", orbtheme::themeNames(), &module->theme));
+		menu->addChild(orbtheme::themeMenuItem(&module->theme));
 		menu->addChild(orbtheme::trimMenuItem(&module->trim));
 		menu->addChild(createIndexPtrSubmenuItem("Background", orbtheme::backgroundNames(), &module->grain));
 		menu->addChild(createIndexPtrSubmenuItem("Display", orbdisplay::names("Default (orange)"),

@@ -90,6 +90,33 @@ inline bool isDark(int t) {
 	return t != LIGHT_303 && t != LIGHT_RB && t != LIGHT_BAR;
 }
 
+// The Panel submenu: the light metal panels, a line, the dark ones.
+inline ui::MenuItem* themeMenuItem(int* theme) {
+	struct Item : ui::MenuItem {
+		int* theme;
+		void step() override {
+			rightText = themeNames()[clamp(*theme, 0, THEMES_LEN - 1)] + "  " + RIGHT_ARROW;
+			ui::MenuItem::step();
+		}
+		ui::Menu* createChildMenu() override {
+			std::vector<std::string> names = themeNames();
+			ui::Menu* menu = new ui::Menu;
+			int* p = theme;
+			for (bool dark : {false, true}) {
+				if (dark)
+					menu->addChild(new ui::MenuSeparator);
+				for (int t = 0; t < THEMES_LEN; t++)
+					if (isDark(t) == dark)
+						menu->addChild(createCheckMenuItem(names[t], "", [=]() { return *p == t; }, [=]() { *p = t; }));
+			}
+			return menu;
+		}
+	};
+	Item* item = createMenuItem<Item>("Panel");
+	item->theme = theme;
+	return item;
+}
+
 // A new module follows Rack's "prefer dark panels" setting.
 inline int defaultTheme() {
 #ifdef ORB_SCREENSHOT_THEME

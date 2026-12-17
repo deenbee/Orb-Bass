@@ -157,6 +157,50 @@ static void pulses_per_step_divide_the_clock() {
 	CHECK(s.halfStep() == 60);
 }
 
+static void stop_holds_the_position_and_the_grid() {
+	Sequencer s;
+	s.patterns[0] = ramp(4);
+	s.pulsesPerStep = 2;
+	s.defaultHalfStep = 10;
+	Event ev[3];
+	std::vector<Logged> log;
+	// a pulse every 50 samples, a step every 100; stopped from 120 to 350, in the middle of step 2
+	for (int64_t i = 1; i <= 620; i++) {
+		if (i == 120) {
+			CHECK(s.gateOut);
+			s.stop();
+			CHECK(!s.gateOut);
+		}
+		int n = s.process((i - 1) % 50 == 0, false, ev, i < 120 || i >= 350);
+		for (int k = 0; k < n; k++) {
+			CHECK(i < 120 || i >= 350);
+			if (ev[k].type == Event::NOTE_ON)
+				log.push_back({i, ev[k].type, ev[k].step.semitone()});
+		}
+	}
+	// the pulse at 351 is the middle of a 16th: step 3 plays on the next one
+	CHECK(log.size() == 5);
+	CHECK(log[2].t == 401 && log[2].semitone == 2);
+	CHECK(log[3].t == 501 && log[3].semitone == 3);
+	// a reset while stopped: step 1 when it runs again
+	s.stop();
+	s.process(false, true, ev, false);
+	CHECK(s.process(true, false, ev) == 1 && ev[0].step.semitone() == 0);
+	// a step stopped within its shuffle delay plays when it runs again
+	Sequencer d;
+	d.patterns[0] = ramp(4);
+	d.patterns[0].shuffle = true;
+	d.shuffle = 127;
+	run(d, 105, 100);
+	CHECK(d.noteAt >= 0 && d.pos == 1);
+	d.stop();
+	for (int i = 0; i < 300; i++)
+		CHECK(d.process(false, false, ev, false) == 0);
+	CHECK(d.pos == 0);
+	d.process(true, false, ev);
+	CHECK(d.pos == 1 && d.scheduled.semitone() == 1);
+}
+
 static void a_long_gap_forgets_the_period() {
 	Sequencer s;
 	s.patterns[0] = ramp(16);
@@ -267,6 +311,7 @@ int main() {
 	pattern_change_waits_for_the_end();
 	slide_keeps_the_gate_and_rests_open_none();
 	pulses_per_step_divide_the_clock();
+	stop_holds_the_position_and_the_grid();
 	a_long_gap_forgets_the_period();
 	splitmix_matches_the_reference();
 	random_keeps_range_scale_and_flags();

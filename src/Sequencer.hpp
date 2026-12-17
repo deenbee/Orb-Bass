@@ -81,6 +81,18 @@ struct Sequencer {
 		noteAt = -1;
 	}
 
+	// Stops the playing: the gate closes and a step still waiting for its shuffle delay plays
+	// when it runs again. The position stays. The caller closes the voice's note.
+	void stop() {
+		if (noteAt >= 0) {
+			noteAt = -1;
+			pos--;
+		}
+		gateOffAt = -1;
+		gateOut = false;
+		lastPulse = -1;  // the pause is not a clock period
+	}
+
 	void selectPattern(int p) {
 		if (p < 0 || p >= PATTERNS)
 			return;
@@ -99,8 +111,9 @@ struct Sequencer {
 	}
 
 	// One sample. `clock` and `resetEdge` are rising edges. Writes the events of this sample
-	// into out (a note-off always before a note-on) and returns their count, at most 3.
-	int process(bool clock, bool resetEdge, Event out[3]) {
+	// into out (a note-off always before a note-on) and returns their count, at most 3. While not
+	// `running` (after stop()) the pulses only count, so it runs again on the clock's 16ths.
+	int process(bool clock, bool resetEdge, Event out[3], bool running = true) {
 		int n = 0;
 		now++;
 		if (resetEdge)
@@ -112,7 +125,7 @@ struct Sequencer {
 					pulsePeriod = 0;
 			}
 			lastPulse = now;
-			if (pulseCount == 0)
+			if (pulseCount == 0 && running)
 				advance();
 			pulseCount = (pulseCount + 1) % (pulsesPerStep > 0 ? pulsesPerStep : 1);
 		}
